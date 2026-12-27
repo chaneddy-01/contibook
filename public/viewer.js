@@ -1,0 +1,142 @@
+// 악보 보기: 콘티의 모든 곡을 한 줄로 이어 붙여 옆으로 넘긴다.
+import { openPdf } from './pdf.js';
+import { h } from './dom.js';
+
+let close = null;
+export const closeViewer = () => close?.();
+
+// items: [{title, key, song}] — song이 없으면 지워진 악보
+export function openViewer({ items, start = 0, fileUrl, onExit }) {
+  closeViewer();
+  const root = document.getElementById('viewer'), docs = new Map(), cancel = new AbortController();
+  const wideKey = 'conti-wide';
+  let wide = false, cur = 0, resizing = false, lock;
+  try { wide = localStorage[wideKey] === '1'; } catch { /* 저장 불가 */ }
+
+  const slides = items.flatMap((it, i) => Array.from({ length: it.song?.pages || 1 }, (_, p) => ({ i, p: p + 1, el: h('section', { class: 'pg' }) })));
+  const title = h('b'), sub = h('span');
+  const fit = h('button', { onclick() { wide = !wide; try { localStorage[wideKey] = wide ? '1' : ''; } catch { /* 저장 불가 */ } layout(); } });
+  const chips = items.map((it, i) => h('button', { onclick: () => jump(slides.findIndex(s => s.i === i)) }, `${i + 1}. ${it.title}`));
+  const pages = h('div', { class: 'pages', tabindex: '0', 'aria-label': '악보' }, slides.map(s => s.el));
+  root.replaceChildren(...[
+    h('div', { class: 'bar t' }, h('button', { id: 'viewer-close', onclick: onExit }, '닫기'), h('div', { class: 'name' }, title, sub), fit),
+    pages,
+    items.length > 1 && h('div', { class: 'bar b' }, chips)].filter(Boolean));
+  root.className = '';
+  root.hidden = false;
+
+  const getDoc = song => {
+    if (!docs.has(song.file)) {
+      const p = fetch(fileUrl(song.file), { signal: cancel.signal }).then(r => {
+        if (!r.ok) throw new Error('악보 파일을 받지 못했어요.');
+        return r.arrayBuffer();
+      }).then(openPdf);
+      p.catch(() => docs.delete(song.file));
+      docs.set(song.file, p);
+    }
+    return docs.get(song.file);
+  };
+  const per = () => root.classList.contains('two') ? 2 : 1;
+  const step = () => pages.clientWidth / per();
+
+  async function paint(s) {
+    const size = `${pages.clientWidth}x${pages.clientHeight}${wide}${per()}`;
+    if (s.size === size) return;
+    s.size = size;
+    s.task?.cancel();
+    const song = items[s.i].song;
+    if (!song) return s.el.replaceChildren(h('p', {}, '지워진 악보예요.'));
+    if (!s.el.firstChild) s.el.append(h('p', {}, '악보를 불러오는 중이에요.'));
+    const stale = () => s.size !== size || cancel.signal.aborted;
+    try {
+      const page = await (await getDoc(song)).getPage(s.p);
+      if (stale()) return;
+      const box = page.getViewport({ scale: 1 }), w = step(), hh = pages.clientHeight;
+      const css = wide ? w / box.width : Math.min(w / box.width, hh / box.height);
+      let k = css * Math.min(self.devicePixelRatio || 1, 3);
+      k = Math.min(k, Math.sqrt(12e6 / (box.width * box.height))); // 아이폰 캔버스 한도
+      const vp = page.getViewport({ scale: k });
+      const c = h('canvas', { width: Math.floor(vp.width), height: Math.floor(vp.height), role: 'img', 'aria-label': `${items[s.i].title} ${s.p}쪽` });
+      c.style.cssText = `width:${Math.floor(box.width * css)}px;height:${Math.floor(box.height * css)}px`;
+      s.task = page.render({ canvasContext: c.getContext('2d'), viewport: vp });
+      await s.task.promise;
+      if (!stale()) { drop(s); s.el.replaceChildren(c); }
+    } catch (e) {
+      if (stale() || e?.name === 'RenderingCancelledException') return;
+      s.size = '';
+      s.el.replaceChildren(h('p', {}, '악보를 열지 못했어요. ', h('button', { onclick: ev => { ev.stopPropagation(); s.el.replaceChildren(); paint(s); } }, '다시 열기')));
+    }
+  }
+  function drop(s) { const c = s.el.querySelector('canvas'); if (c) c.width = c.height = 0; }
+
+  function show() { // 지금 쪽과 앞뒤만 그려 두고 나머지는 메모리에서 비운다
+    const n = per();
+    slides.forEach((s, x) => {
+      if (x >= cur - n && x < cur + 2 * n) paint(s);
+      else if (s.size) { s.size = ''; s.task?.cancel(); drop(s); s.el.replaceChildren(); }
+    });
+    const s = slides[cur], it = items[s.i];
+    title.textContent = it.title;
+    sub.textContent = [it.key, items.length > 1 && `${s.i + 1}/${items.length}곡`, `${s.p}/${it.song?.pages || 1}쪽`].filter(Boolean).join(' · ');
+    chips.forEach((c, i) => {
+      if (i !== s.i) return c.removeAttribute('aria-current');
+      if (!c.hasAttribute('aria-current')) { c.setAttribute('aria-current', 'true'); const b = c.parentNode; if (b) b.scrollLeft = c.offsetLeft - b.clientWidth / 2 + c.offsetWidth / 2; }
+    });
+  }
+  function jump(x) {
+    cur = Math.max(0, Math.min(slides.length - 1, x));
+    pages.scrollLeft = cur * step();
+    show();
+  }
+  function layout() {
+    resizing = true;
+    root.classList.toggle('two', !wide && pages.clientWidth > 900 && pages.clientWidth > pages.clientHeight * 1.2 && slides.length > 1);
+    root.classList.toggle('wide', wide);
+    fit.textContent = wide ? '한눈에 보기' : '크게 보기';
+    jump(cur);
+    requestAnimationFrame(() => { resizing = false; });
+  }
+  pages.addEventListener('scroll', () => {
+    if (resizing) return;
+    const x = Math.max(0, Math.min(slides.length - 1, Math.round(pages.scrollLeft / step())));
+    if (x !== cur) { cur = x; show(); }
+  }, { passive: true });
+  pages.addEventListener('click', e => { // 왼쪽·오른쪽을 누르면 넘기고, 가운데는 메뉴를 숨긴다
+    const x = (e.clientX - pages.getBoundingClientRect().left) / pages.clientWidth;
+    if (x < .3) jump(cur - per());
+    else if (x > .7) jump(cur + per());
+    else root.classList.toggle('full');
+  });
+  const key = e => { // 블루투스 페달은 보통 이 키들을 보낸다
+    if (e.target.closest?.('button') && (e.key === ' ' || e.key === 'Enter')) return;
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) jump(cur + per());
+    else if (['ArrowLeft', 'PageUp'].includes(e.key)) jump(cur - per());
+    else if (e.key === 'Escape') onExit();
+    else return;
+    e.preventDefault();
+  };
+  const awake = async () => { if (document.visibilityState === 'visible') try { lock = await navigator.wakeLock?.request('screen'); if (cancel.signal.aborted) lock?.release(); } catch { /* 지원 안 함 */ } };
+  addEventListener('keydown', key);
+  document.addEventListener('visibilitychange', awake);
+  const ro = new ResizeObserver(layout);
+
+  close = () => {
+    close = null;
+    cancel.abort();
+    ro.disconnect();
+    removeEventListener('keydown', key);
+    document.removeEventListener('visibilitychange', awake);
+    lock?.release().catch(() => {});
+    for (const s of slides) { s.task?.cancel(); drop(s); }
+    for (const d of docs.values()) d.then(x => x.destroy(), () => {});
+    root.hidden = true;
+    root.replaceChildren();
+  };
+  awake();
+  cur = Math.max(0, slides.findIndex(s => s.i === start));
+  ro.observe(pages);
+  pages.focus();
+  (async () => { // 다음 곡에서 기다리지 않도록 콘티 전체를 미리 받는다
+    for (const it of items) { if (cancel.signal.aborted) return; if (it.song) await getDoc(it.song).catch(() => {}); }
+  })();
+}

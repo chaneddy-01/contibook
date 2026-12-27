@@ -1,0 +1,9 @@
+{
+  "name": "contibook",
+  "version": "0.1.0",
+  "description": "악보 PDF를 함께 보관하고, 날짜별 콘티를 순서대로 넘겨 보는 웹 앱",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node server.js", "test": "node --test" }
+}
