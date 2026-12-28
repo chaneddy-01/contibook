@@ -138,7 +138,7 @@ export function blobs(on, w, h) {
 const CHORD = /^\(?([A-G])([#b]?)((?:maj|min|dim|aug|sus|add|omit|no|alt|M|m|[0-9]|[+°ø()#b,-])*)(?:\/([A-G])([#b]?))?\)?$/;
 export function toChord(raw) {
   let t = raw.replace(/♭/g, 'b').replace(/♯/g, '#').replace(/[△Δ]/g, 'maj').replace(/[|\\]/g, '/').replace(/[.'"`,:;_~^]+$|^[.'"`,:;_~^]+/g, '').replace(/^\((.*)\)$/, '$1');
-  if (!CHORD.test(t)) t = t.replace(/5us|SUS|Sus|sua|su5/g, 'sus').replace(/rn/g, 'm').replace(/MAJ|Maj|rnaj/g, 'maj').replace(/dirn/g, 'dim').replace(/(\d)O$/, '$10').replace(/H/g, '#');
+  if (!CHORD.test(t)) t = t.replace(/(.)[Il](?=[A-G])/g, '$1/').replace(/5us|SUS|Sus|sua|su5/g, 'sus').replace(/rn/g, 'm').replace(/MAJ|Maj|rnaj/g, 'maj').replace(/dirn/g, 'dim').replace(/(\d)O$/, '$10').replace(/H/g, '#');
   const m = CHORD.exec(t);
   if (!m || t.length > 14 || /\d{3}/.test(m[3])) return null;
   return t.replace(/^\(|\)$/g, x => (t.match(/\(/g) || []).length === (t.match(/\)/g) || []).length ? x : '');
@@ -147,6 +147,11 @@ export function toChord(raw) {
 export function splitChords(word) {
   const whole = toChord(word);
   if (whole) return [[whole, 0, word.length]];
+  const volta = /^[[\]|「『I]*(?:[1-9][.,)~-]*)*[[\]|I]*(?=[A-G])/.exec(word)?.[0].length; // 코드에 붙어 읽힌 볼타 괄호와 번호: "2.Gmaj7"
+  const after = n => splitChords(word.slice(n)).map(([t, i, j]) => [t, i + n, j + n]);
+  if (volta) return after(volta);
+  const middle = /[[\]|I]*[1-9]\.(?=[A-G])/.exec(word); // 앞 마디 코드와 한 덩어리로 읽힌 것: "A72.Gmaj7"
+  if (middle) return [...splitChords(word.slice(0, middle.index)), ...after(middle.index + middle[0].length)];
   for (let i = word.length - 1; i > 0; i--) {
     if (!/[A-G]/.test(word[i]) || word[i - 1] === '/') continue;
     const a = toChord(word.slice(0, i)), b = a && splitChords(word.slice(i));

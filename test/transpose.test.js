@@ -32,3 +32,13 @@ test('음높이나 자리를 모르는 음표가 있는 줄을 가려낸다', ()
   assert.equal(wholeSymbols('note_4|C5|||NaN'), false);
   assert.equal(wholeSymbols(undefined), true);
 });
+test('볼타 괄호와 번호가 붙어 읽힌 코드를 알아본다', () => {
+  const read = w => splitChords(w).map(([t, i, j]) => [t, w.slice(i, j)]);
+  assert.deepEqual(read('2.Gmaj7'), [['Gmaj7', 'Gmaj7']]);
+  assert.deepEqual(read('1Em7'), [['Em7', 'Em7']]);
+  assert.deepEqual(read('[1.-3.G/A'), [['G/A', 'G/A']]);
+  assert.deepEqual(read('D7IF#'), [['D7/F#', 'D7IF#']]);
+  assert.deepEqual(read('A72.Gmaj7'), [['A7', 'A7'], ['Gmaj7', 'Gmaj7']]);
+  assert.deepEqual(read('1.Dm7D7/F#'), [['Dm7', 'Dm7'], ['D7/F#', 'D7/F#']]);
+  for (const w of ['1.', '2', 'LA']) assert.deepEqual(read(w), []);
+});

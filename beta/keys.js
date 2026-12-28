@@ -1,5 +1,5 @@
 // v1.2 베타: 콘티에서 곡마다 다른 키로 보기. 떼어 내려면 config.js의 BETA_KEYS를 false로 바꾼다.
-// 읽은 결과는 곡에 한 번만 저장해 팀이 함께 쓴다: song.read = { file, notes, staffs: { 쪽: [...] }, chords: { 쪽: [코드 표시] } }
+// 읽은 결과는 곡에 한 번만 저장해 팀이 함께 쓴다: song.read = { file, notes, skill, staffs: { 쪽: [...] }, chords: { 쪽: [코드 표시] }, gone: { 쪽: [지운 코드] } }
 // 콘티의 곡에는 key(보고 싶은 키)와 notes(음표까지 바꿀지)만 적는다.
 import { h, toast } from '../dom.js';
 import { openPdf } from '../pdf.js';
@@ -7,6 +7,7 @@ import { wholeSymbols } from './image.js';
 import { checkSize } from '../marks.js';
 import { parseKey, interval, guessKey, fitOctave, drawTransposed, MAJORS, MINORS } from './transpose.js';
 
+const SKILL = 2; // 코드 읽는 솜씨. 더 잘 읽게 고치면 올린다. 2: 볼타 아래 코드
 const readOf = song => song?.read?.file === song?.file ? song.read : null; // 악보 파일을 바꾸면 다시 읽는다
 const allChords = read => Object.values(read?.chords || {}).flat().map(c => c.text).filter(Boolean);
 const pagesOf = (song, read) => Array.from({ length: song.pages || 1 }, (_, i) => ({ staffs: read.staffs?.[i + 1] || [], chords: read.chords?.[i + 1] || [] }));
@@ -74,7 +75,17 @@ async function pass(store, song, want, name) {
   } finally { doc.destroy(); }
   return out;
 }
-async function readSong(store, songOf, id, notes) {
+// 전에 읽은 것과 손으로 고치거나 지운 것은 두고, 그 자리에 없던 코드만 더한다
+export function addMissing(read, got) {
+  const over = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) * .35 && Math.abs(a.y - b.y) < (a.h + b.h) * .35;
+  let n = 0;
+  for (const [p, list] of Object.entries(got)) {
+    const more = list.filter(c => ![...(read.chords?.[p] || []), ...(read.gone?.[p] || [])].some(o => over(c, o)));
+    if (more.length) { (read.chords ??= {})[p] = [...(read.chords[p] || []), ...more]; n += more.length; }
+  }
+  return n;
+}
+async function readSong(store, songOf, id, notes, again) {
   let song = songOf(id);
   if (!song) return;
   const save = fn => store.change('songs', id, d => {
@@ -83,11 +94,14 @@ async function readSong(store, songOf, id, notes) {
     fn(d.read);
     checkSize(d);
   });
-  if (!readOf(song)?.chords) {
+  let more = 0;
+  if (again || !readOf(song)?.chords) {
     const got = await pass(store, song, { chords: true }, '코드를');
     await save(r => {
-      r.staffs = Object.fromEntries(Object.entries(got).map(([p, v]) => [p, v.staffs]));
-      r.chords = Object.fromEntries(Object.entries(got).filter(([, v]) => v.chords.length).map(([p, v]) => [p, v.chords.map(newMark)]));
+      r.staffs ??= Object.fromEntries(Object.entries(got).map(([p, v]) => [p, v.staffs]));
+      r.chords ??= {};
+      more = addMissing(r, Object.fromEntries(Object.entries(got).map(([p, v]) => [p, v.chords.map(newMark)])));
+      r.skill = SKILL;
     });
   }
   song = songOf(id);
@@ -95,18 +109,21 @@ async function readSong(store, songOf, id, notes) {
     const got = await pass(store, song, { notes: true }, '음표를');
     await save(r => { r.staffs = Object.fromEntries(Object.entries(got).map(([p, v]) => [p, v.staffs])); r.notes = true; });
   }
+  return more;
 }
-function start({ store, songOf, render, run }, item) { // 여러 곡을 눌러도 하나씩 차례로 읽는다
+function start({ store, songOf, render, run }, item, again) { // 여러 곡을 눌러도 하나씩 차례로 읽는다
   const id = item.song, notes = !!item.notes;
   if (doing.has(id)) return;
   say(id, '차례를 기다리는 중이에요.');
   render();
   line = line.then(async () => {
-    const ok = await run(() => readSong(store, songOf, id, notes));
+    let more = 0;
+    const ok = await run(async () => { more = await readSong(store, songOf, id, notes, again); });
     doing.delete(id);
     const song = songOf(id);
     if (ok && song) {
-      if (!allChords(readOf(song)).length) toast('코드를 찾지 못했어요. "코드 확인"에서 직접 넣을 수 있어요.');
+      if (again) toast(more ? `빠졌던 코드 ${more}개를 찾아 넣었어요. "코드 확인"에서 확인해 주세요.` : '더 찾은 코드가 없어요. 빠진 것은 "코드 확인"에서 넣을 수 있어요.');
+      else if (!allChords(readOf(song)).length) toast('코드를 찾지 못했어요. "코드 확인"에서 직접 넣을 수 있어요.');
       else if (!originalKey(song)) toast('원래 키를 알 수 없어요. 악보 탭에서 이 곡의 키를 적어 주세요.');
       else toast(`"${song.title}"의 ${notes ? '코드와 음표' : '코드'}를 바꿨어요. 틀린 곳이 없는지 확인해 주세요.`);
     }
@@ -139,7 +156,8 @@ export function keyControls(ctx, { song, item, name, save, check }) {
   return [select, h('div', { class: 'read' },
     h('span', { class: 'dim', 'data-reading': song.id, role: 'status' }, busy || (done ? (by ? `${original} → ${now}, ${item.notes ? '음표까지' : '코드만'}` : '이 곡의 원래 키를 적어 주세요.') : '아직 악보를 읽지 않았어요.')),
     !busy && !done && h('button', { type: 'button', 'aria-label': `${name} 읽기`, onclick: () => start(ctx, item) }, item.notes ? '음표 읽기' : '코드 읽기'),
-    !busy && readOf(song)?.chords && h('button', { type: 'button', 'aria-label': `${name} 코드 확인`, onclick: check }, '코드 확인'))];
+    !busy && readOf(song)?.chords && h('button', { type: 'button', 'aria-label': `${name} 코드 확인`, onclick: check }, '코드 확인'),
+    !busy && done && (readOf(song).skill || 1) < SKILL && h('button', { type: 'button', 'aria-label': `${name} 빠진 코드 찾기`, onclick: () => start(ctx, item, true) }, '빠진 코드 찾기'))];
 }
 function askNotes(then) {
   const box = document.getElementById('dialog'), answer = v => () => { box.close(); then(v); };
@@ -149,4 +167,11 @@ function askNotes(then) {
   if (!box.open) box.showModal();
 }
 export const chordsOf = song => readOf(song)?.chords || {};
-export function setChords(d, chords) { if (d.read?.file !== d.file) d.read = { file: d.file }; d.read.chords = chords; }
+export function setChords(d, chords) {
+  if (d.read?.file !== d.file) d.read = { file: d.file };
+  for (const [p, list] of Object.entries(d.read.chords || {})) { // 지운 자리는 다시 읽어도 되살리지 않는다
+    const gone = list.filter(c => !chords[p]?.some(k => k.id === c.id)).map(({ x, y, w, h }) => ({ x, y, w, h }));
+    if (gone.length) (d.read.gone ??= {})[p] = [...(d.read.gone[p] || []), ...gone];
+  }
+  d.read.chords = chords;
+}

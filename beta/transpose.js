@@ -97,8 +97,32 @@ function tryStaff(ctx, k, staffs, i, by) { // 그리다가 잘못되면 그 줄�
 function cover(ctx, canvas, x, y, w, h) {
   x = Math.max(0, Math.floor(x)); y = Math.max(0, Math.floor(y)); w = Math.min(canvas.width - x, Math.ceil(w)); h = Math.min(canvas.height - y, Math.ceil(h));
   if (w < 1 || h < 1) return;
-  ctx.fillStyle = `rgb(${paperOf(ctx.getImageData(x, y, w, h).data)})`;
+  const paper = paperOf(ctx.getImageData(x, y, w, h).data), line = lineThrough(ctx, canvas, x, y, w, h, paper);
+  ctx.fillStyle = `rgb(${paper})`;
   ctx.fillRect(x, y, w, h);
+  if (!line) return;
+  ctx.fillStyle = `rgb(${line.ink})`;
+  ctx.beginPath();
+  ctx.moveTo(x - 1, line.l[0]); ctx.lineTo(x + w + 1, line.r[0]); ctx.lineTo(x + w + 1, line.r[1]); ctx.lineTo(x - 1, line.l[1]);
+  ctx.fill();
+}
+// 코드를 덮는 자리를 가로지르는 볼타 줄. 양옆에서 같은 높이의 가는 줄을 찾아 덮은 뒤에 다시 잇는다.
+function lineThrough(ctx, canvas, x, y, w, h, paper) {
+  const far = Math.max(2, Math.round(h * .1)), dark = paper.reduce((a, b) => a + b, 0) * .75, thick = Math.max(3, h * .22), inks = [];
+  const thin = at => { // 이 세로줄에서 만난 가는 줄의 위아래
+    if (at < 0 || at >= canvas.width) return [];
+    const { data } = ctx.getImageData(at, y, 1, h), runs = [];
+    for (let q = 0, from = -1; q <= h; q++) {
+      const on = q < h && data[q * 4] + data[q * 4 + 1] + data[q * 4 + 2] < dark;
+      if (on && from < 0) from = q; else if (!on && from >= 0) { if (q - from <= thick) { runs.push([y + from, y + q]); inks.push([...data.slice((from + q >> 1) * 4, (from + q >> 1) * 4 + 3)]); } from = -1; }
+    }
+    return runs;
+  };
+  const near = (a, b, most) => Math.abs(a[0] - b[0]) <= most && Math.abs(a[1] - b[1]) <= most, slope = Math.max(2, w * .06);
+  const side = (a, b) => { const out = thin(b); return thin(a).filter(p => out.some(q => near(p, q, 2))); }; // 옆으로 이어지는 것만
+  const left = side(x - 1, x - 1 - far), right = side(x + w, x + w + far);
+  for (const l of left) { const r = right.find(r => near(l, r, slope)); if (r) return { l, r, ink: inks.sort((a, b) => a[0] - b[0])[0] }; }
+  return null;
 }
 function paperOf(d) { // 밝은 쪽 색의 가운데 값
   const px = [];
