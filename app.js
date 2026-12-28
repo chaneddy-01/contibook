@@ -95,7 +95,8 @@ function calendar() {
         h('button', { class: 'plain', 'aria-label': '다음 달', onclick: () => move(1) }, '▶')),
       grid),
     h('section', { class: 'agenda' },
-      h('div', { class: 'head' }, h('h2', {}, dayName(day)), store.canWrite && h('button', { id: 'new-set', class: sets.length ? '' : 'main', onclick: () => setForm() }, '콘티 만들기')),
+      h('div', { class: 'head' }, h('h2', {}, dayName(day)), store.canWrite && h('div', { class: 'day-acts' }, h('button', { id: 'new-set', class: sets.length ? '' : 'main', onclick: () => setForm() }, '콘티 만들기'),
+        sets.length > 0 && h('button', { id: 'del-set', onclick: () => sets.length > 1 ? pickSetToDelete(sets) : deleteSet(sets[0]) }, '콘티 삭제'))),
       sets.length ? sets.map(setCard) : h('p', { class: 'dim' }, '이날은 아직 콘티가 없어요.')));
 }
 
@@ -265,7 +266,14 @@ function setForm(set) {
     }
     day = v.date; month = day.slice(0, 7);
     render();
-  }, set && h('button', { type: 'button', class: 'plain left', onclick: () => confirmBox(`'${set.title}' 콘티를 지울까요? 악보는 그대로 남아요.`, '콘티 지우기', () => store.remove('sets', set.id)) }, '지우기'));
+  }, set && h('button', { type: 'button', class: 'plain left', onclick: () => deleteSet(set) }, '콘티 삭제'));
+}
+const deleteSet = set => confirmBox(`${dayName(set.date)} '${set.title}' 콘티를 삭제할까요? 팀 모두에게서 지워지고 되돌릴 수 없어요. 악보는 그대로 남아요.`, '콘티 삭제', () => store.remove('sets', set.id));
+function pickSetToDelete(sets) { // 하루에 콘티가 여럿이면 어느 것인지 먼저 고른다. 제목이 같을 수 있어 곡도 보여 준다.
+  const songs = set => set.items.filter(i => !isFixed(i)).map(i => songOf(i.song)?.title || '지워진 악보').join(', ') || '담은 곡 없음';
+  show(h('h3', {}, '어느 콘티를 삭제할까요?'),
+    h('ul', { class: 'pick-set' }, sets.map(set => h('li', { class: 'row' }, h('button', { class: 'go', onclick: () => deleteSet(set) }, h('span', { class: 't' }, h('b', {}, set.title), h('span', { class: 'dim' }, songs(set))))))),
+    h('div', { class: 'acts' }, cancelBtn()));
 }
 
 function songForm(s) {
