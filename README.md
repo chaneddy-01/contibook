@@ -22,6 +22,8 @@ TEAM_CODE='팀에서 쓸 코드' npm start     # http://localhost:8080
 npm test
 ```
 
+Render에 올리기: Render에서 New > Blueprint로 이 저장소를 고르면 `render.yaml`대로 만들어집니다. `TEAM_CODE`만 직접 입력하세요.
+
 Docker:
 
 ```sh
@@ -35,6 +37,7 @@ docker run -d -p 8080:8080 -e TEAM_CODE='팀에서 쓸 코드' -v contibook-data
 | `DATA_DIR` | 악보 파일과 DB가 있는 폴더. **이 폴더를 백업하세요.** | `./data` |
 | `PORT` | 포트 | `8080` |
 | `MAX_FILE_MB` | PDF 하나의 최대 크기 | `50` |
+| `CLIENT_IP_HEADER` | 접속자 주소를 담는 프록시 헤더. 틀린 코드 제한을 사람마다 따로 세는 데 쓰며, 그 헤더를 프록시가 직접 덮어쓸 때만 정하세요. | 없음 |
 
 인터넷에 올릴 때는 HTTPS를 붙여 주는 호스팅이나 프록시 뒤에 두고, `DATA_DIR`이 재시작해도 남는 디스크인지 확인하세요. 프록시는 `X-Forwarded-Proto`와 `X-Forwarded-For`를 넘겨야 합니다.
 

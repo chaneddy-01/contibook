@@ -44,7 +44,7 @@ const CLEAN = {
   },
 };
 
-export function createApp({ dataDir, teamCode, maxFileMB = 50 }) {
+export function createApp({ dataDir, teamCode, maxFileMB = 50, ipHeader = '' }) {
   if (!teamCode || teamCode.length < 6) throw new Error('TEAM_CODE를 6자 이상으로 정해 주세요.');
   const filesDir = path.join(dataDir, 'files');
   fs.mkdirSync(filesDir, { recursive: true });
@@ -74,7 +74,7 @@ export function createApp({ dataDir, teamCode, maxFileMB = 50 }) {
 
   const fails = new Map();
   function login(req, code) {
-    const now = Date.now(), ip = (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
+    const now = Date.now(), ip = req.headers[ipHeader] || (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
     for (const [k, f] of fails) if (f.until < now) fails.delete(k);
     const f = fails.get(ip) || { n: 0, until: now + 600_000 };
     if (f.n >= 10) throw new HttpError(429, '여러 번 틀렸어요. 10분 뒤에 다시 해 주세요.');
@@ -245,7 +245,7 @@ export function createApp({ dataDir, teamCode, maxFileMB = 50 }) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT) || 8080;
   try {
-    createApp({ dataDir: process.env.DATA_DIR || path.join(import.meta.dirname, 'data'), teamCode: process.env.TEAM_CODE, maxFileMB: Number(process.env.MAX_FILE_MB) || 50 })
+    createApp({ dataDir: process.env.DATA_DIR || path.join(import.meta.dirname, 'data'), teamCode: process.env.TEAM_CODE, maxFileMB: Number(process.env.MAX_FILE_MB) || 50, ipHeader: process.env.CLIENT_IP_HEADER?.toLowerCase() })
       .listen(port, () => console.log(`콘티북: http://localhost:${port}`));
   } catch (e) { console.error(e.message); process.exit(1); }
 }
