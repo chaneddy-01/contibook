@@ -182,6 +182,8 @@ function form(title, fields, save, extra) {
     if (await run(() => save(Object.fromEntries(new FormData(e.target))))) dialog.close(); else ok.disabled = false;
   } }, h('h3', {}, title), fields, h('div', { class: 'acts' }, extra, cancelBtn(), ok)));
 }
+// 내가 바꾼 칸만 저장해, 그사이 다른 사람이 고친 칸을 되돌리지 않는다
+const edited = (old, now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== (old[k] || '')));
 const field = (label, name, value, props = {}) => h('label', {}, label, h(props.tag || 'input', { id: 'f-' + name, name, value: value || '', autocomplete: 'off', ...props, tag: undefined }));
 function confirmBox(msg, action, fn) {
   show(h('h3', {}, msg), h('div', { class: 'acts', style: 'margin-top:18px' }, cancelBtn(), h('button', { class: 'main', async onclick(e) { e.target.disabled = true; await run(fn); dialog.close(); } }, action)));
@@ -207,7 +209,7 @@ function setForm(set) {
     field('메모', 'note', set?.note, { tag: 'textarea', rows: '3', maxlength: '2000' }),
   ], async f => {
     const v = { title: f.title.trim() || '콘티', date: f.date, note: f.note.trim() };
-    if (set) await store.change('sets', set.id, d => Object.assign(d, v));
+    if (set) await store.change('sets', set.id, d => Object.assign(d, edited(set, v)));
     else {
       const id = newId();
       await store.create('sets', id, { ...v, items: [], created: Date.now() });
@@ -231,7 +233,10 @@ function songForm(s) {
       store.delFile(old).catch(() => {});
       toast('PDF를 바꿨어요.');
     }), false) }, 'PDF 바꾸기'),
-  ].filter(Boolean), f => store.change('songs', s.id, d => Object.assign(d, { title: f.title.trim() || d.title, key: f.key, mood: f.mood, fixed: f.fixed ? d.fixed || Date.now() : 0, artist: f.artist.trim() })),
+  ].filter(Boolean), f => store.change('songs', s.id, d => {
+    Object.assign(d, edited(s, { title: f.title.trim() || s.title, key: f.key, mood: f.mood, artist: f.artist.trim() }));
+    if (!!f.fixed !== !!s.fixed) d.fixed = f.fixed ? Date.now() : 0;
+  }),
   h('button', { type: 'button', class: 'plain left', onclick: () => confirmBox(
     `'${s.title}' 악보를 지울까요?${s.fixed ? ' 모든 콘티에서 빠져요.' : used.length ? ` 콘티 ${used.length}개에서도 빠져요.` : ''} 되돌릴 수 없어요.`, '악보 지우기', async () => {
       for (const x of used) await store.change('sets', x.id, d => { d.items = d.items.filter(i => i.song !== s.id); });
@@ -331,10 +336,10 @@ function route() {
   const items = set ? playlist(set) : [];
   if (items.length) {
     day = set.date; month = day.slice(0, 7); tab = 'cal'; render();
-    openViewer({ fileUrl: store.fileUrl, start: startAt, onExit: exit('day-' + set.date), items: items.map(i => { const s = songOf(i.song); return { title: s?.title || '지워진 악보', key: i.key || s?.key, song: s }; }) });
+    openViewer({ getFile: store.getFile, start: startAt, onExit: exit('day-' + set.date), items: items.map(i => { const s = songOf(i.song); return { title: s?.title || '지워진 악보', key: i.key || s?.key, song: s }; }) });
   } else if (song) {
     tab = 'songs'; render();
-    openViewer({ fileUrl: store.fileUrl, onExit: exit('songs'), items: [{ title: song.title, key: song.key, song }] });
+    openViewer({ getFile: store.getFile, onExit: exit('songs'), items: [{ title: song.title, key: song.key, song }] });
   } else {
     closeViewer();
     if (kind === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(id) && !isNaN(parse(id))) { day = id; month = id.slice(0, 7); tab = 'cal'; }
@@ -347,14 +352,8 @@ for (const b of document.querySelectorAll('nav button')) b.addEventListener('cli
 
 /* ---------- 시작 ---------- */
 $('more').addEventListener('click', () => {
-  const url = store.calendarUrl();
-  show(h('div', { style: 'display:grid;gap:14px' }, h('h3', {}, '설정'),
-    h('p', {}, '아이폰 달력이나 구글 캘린더에서 이 주소를 구독하면 콘티와 곡 순서가 함께 보여요. 주소를 아는 사람은 누구나 콘티를 볼 수 있으니 팀끼리만 나눠 주세요.'),
-    h('input', { id: 'cal-url', readonly: true, 'aria-label': '달력 구독 주소', value: url, onclick: e => e.target.select() }),
-    h('div', { class: 'acts' },
-      h('button', { onclick: () => navigator.clipboard.writeText(url).then(() => toast('주소를 복사했어요.'), () => toast('주소를 길게 눌러 복사해 주세요.')) }, '주소 복사'),
-      h('button', { onclick: () => { location.href = url.replace(/^https?/, 'webcal'); } }, '아이폰 달력에 추가')),
-    h('div', { class: 'acts' }, h('button', { class: 'plain left', onclick: async () => { if (await run(() => store.logout())) { dialog.close(); login(); } } }, '로그아웃'), cancelBtn('닫기'))));
+  show(h('h3', {}, '로그아웃할까요?'), h('p', { class: 'dim' }, '이 기기에 받아 둔 악보도 지워져요. 다시 들어오려면 팀 코드가 필요해요.'),
+    h('div', { class: 'acts', style: 'margin-top:18px' }, cancelBtn(), h('button', { class: 'main', onclick: async () => { if (await run(() => store.logout())) { data = { songs: [], sets: [], live: false }; login(); } } }, '로그아웃')));
 });
 
 function login() {
@@ -375,7 +374,7 @@ async function begin() {
     data = d;
     $('notice').hidden = d.live;
     $('notice').textContent = '연결이 끊겨 마지막으로 받은 내용을 보여 드려요.';
-    if (!ready) { ready = true; document.querySelector('nav').hidden = false; $('more').hidden = !store.calendarUrl(); route(); } else render();
+    if (!ready) { ready = true; document.querySelector('nav').hidden = false; $('more').hidden = !store.canLogout; route(); } else render();
   });
 }
 addEventListener('hashchange', () => { if (ready) route(); });

@@ -1,52 +1,33 @@
 # 콘티북
 
 악보 PDF를 각자 올려 한곳에 모으고, 달력에서 날짜별 콘티를 짜서 순서대로 넘겨 보는 웹 앱입니다.
-아이폰·아이패드·컴퓨터 브라우저에서 열 수 있고, 홈 화면에 추가하면 앱처럼 열립니다.
+소스노트처럼 GitHub Pages(화면)와 Supabase(저장)로 무료로 돌아갑니다. 이 저장소에는 코드만 있고, 악보와 콘티는 팀 코드로 로그인해야 볼 수 있는 Supabase에만 있습니다.
 
 ## 할 수 있는 일
 
-- **악보**: PDF를 여러 개 한 번에 올리기, 제목·아티스트·키로 찾기, PDF 바꾸기, 지우기. 파일 이름 끝의 키(`은혜 (G).pdf`)는 자동으로 읽습니다. 올릴 때 키, 분위기(신남·조용), 고정곡을 고릅니다.
-- **고정곡**: 고정곡으로 정한 악보는 지난 콘티를 포함한 모든 콘티의 맨 뒤에 자동으로 붙습니다. 여러 곡이면 고정한 순서대로 옵니다.
-- **달력과 콘티**: 하루에 콘티 여러 개, 곡을 누른 순서대로 담기, 끌어서 순서 바꾸기, 그날만 다른 키 적기.
-- **악보 보기**: 콘티의 모든 곡을 이어서 넘기기. 화면 오른쪽·왼쪽 누르기, 밀기, 방향키, 블루투스 페달을 지원합니다. 가로 화면에서는 두 쪽씩 보입니다.
-- **함께 쓰기**: 한 사람이 고치면 다른 사람 화면에도 바로 반영됩니다.
-- **달력 구독**: 설정에 있는 주소를 아이폰 달력이나 구글 캘린더에 넣으면 콘티와 곡 순서가 보입니다.
-- **오프라인**: 한 번 연 악보는 인터넷이 끊겨도 볼 수 있습니다(HTTPS로 열었을 때).
+- **악보**: PDF 여러 개 한 번에 올리기, 키·분위기(신남·조용)·고정곡 정하기, 제목·아티스트·키로 찾기.
+- **달력과 콘티**: 하루에 콘티 여러 개, 누른 순서대로 곡 담기, 끌어서 순서 바꾸기, 그날만 다른 키 적기.
+- **고정곡**: 고정곡으로 정한 악보는 지난 콘티를 포함한 모든 콘티 맨 뒤에 자동으로 붙습니다.
+- **악보 보기**: 콘티의 모든 곡을 이어서 넘기기. 화면 오른쪽·왼쪽 누르기, 밀기, 방향키, 블루투스 페달. 가로 화면에서는 두 쪽씩.
+- **오프라인**: 한 번 연 악보는 인터넷이 끊겨도 볼 수 있습니다.
 
-## 실행
+## 처음 설정하기
 
-Node 22.13 이상만 있으면 되고 설치할 패키지는 없습니다.
+1. [Supabase](https://supabase.com/dashboard)에서 새 프로젝트를 만듭니다(소스노트와 별도). 지역은 Seoul.
+2. SQL Editor → New query에 `supabase.sql` 전체를 붙여 넣고 Run.
+3. Authentication → Users → Add user → Create new user. 이메일은 `team@contibook.invalid`, 비밀번호는 **팀 코드**, Auto Confirm User는 켭니다.
+4. Project Settings의 프로젝트 주소와 publishable 키를 `config.js`에 넣습니다. secret 키는 넣지 않습니다.
+5. GitHub 저장소 Settings → Pages → Deploy from a branch → `main` / `(root)`.
 
-```sh
-TEAM_CODE='팀에서 쓸 코드' npm start     # http://localhost:8080
-npm test
-```
+팀 로그인 주소가 공개돼 있으니 팀 코드는 12자 이상으로 길게 정하세요. 코드를 아는 사람은 모두 같은 권한(올리기·고치기·지우기)을 가집니다.
 
-Render에 올리기: Render에서 New > Blueprint로 이 저장소를 고르면 `render.yaml`대로 만들어집니다. `TEAM_CODE`만 직접 입력하세요.
+## 무료 한도
 
-Docker:
+2026년 12월 [Supabase 무료 요금제](https://supabase.com/pricing) 기준: 파일 1GB, 한 달 전송량 5GB, 파일 하나 50MB. 일주일 동안 거의 쓰지 않으면 프로젝트가 멈추는데, 데이터는 남아 있고 대시보드에서 다시 켤 수 있습니다.
 
-```sh
-docker build -t contibook .
-docker run -d -p 8080:8080 -e TEAM_CODE='팀에서 쓸 코드' -v contibook-data:/data contibook
-```
+## 개발
 
-| 환경 변수 | 뜻 | 기본값 |
-| --- | --- | --- |
-| `TEAM_CODE` | 들어올 때 쓰는 코드(6자 이상, 필수). 바꾸면 모두 다시 로그인하고 달력 주소도 바뀝니다. | 없음 |
-| `DATA_DIR` | 악보 파일과 DB가 있는 폴더. **이 폴더를 백업하세요.** | `./data` |
-| `PORT` | 포트 | `8080` |
-| `MAX_FILE_MB` | PDF 하나의 최대 크기 | `50` |
-| `CLIENT_IP_HEADER` | 접속자 주소를 담는 프록시 헤더. 틀린 코드 제한을 사람마다 따로 세는 데 쓰며, 그 헤더를 프록시가 직접 덮어쓸 때만 정하세요. | 없음 |
+빌드 없이 그대로 동작합니다. `npm install && npm test`는 `supabase.sql`의 권한 규칙을 실제 Postgres(PGlite)로 확인합니다.
 
-인터넷에 올릴 때는 HTTPS를 붙여 주는 호스팅이나 프록시 뒤에 두고, `DATA_DIR`이 재시작해도 남는 디스크인지 확인하세요. 프록시는 `X-Forwarded-Proto`와 `X-Forwarded-For`를 넘겨야 합니다.
-
-팀 코드를 아는 사람은 모두 같은 권한(올리기·고치기·지우기)을 가집니다.
-
-## 구조
-
-- `server.js` 서버 전체 (로그인, 파일, SQLite 저장, 실시간 알림, 달력 주소)
-- `public/app.js` 화면, `public/viewer.js` 악보 넘겨 보기, `public/store.js` 저장소 연결
-- `public/vendor/` [pdf.js](https://mozilla.github.io/pdf.js/) 4.10.38 (Apache-2.0)과 한글 PDF용 문자표·글꼴
-
-`store.js`에는 이 서버용과 claude.ai 체험판용 저장소가 함께 있어 두 곳이 같은 화면 코드를 씁니다.
+- `app.js` 화면, `viewer.js` 악보 넘겨 보기, `store.js` 저장, `sw.js` 오프라인
+- `vendor/` [pdf.js](https://mozilla.github.io/pdf.js/) 4.10.38 (Apache-2.0)과 한글 PDF용 문자표·글꼴, [supabase-js](https://github.com/supabase/supabase-js) 2.120.0 (MIT)

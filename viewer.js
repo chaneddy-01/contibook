@@ -6,7 +6,7 @@ let close = null;
 export const closeViewer = () => close?.();
 
 // items: [{title, key, song}] — song이 없으면 지워진 악보
-export function openViewer({ items, start = 0, fileUrl, onExit }) {
+export function openViewer({ items, start = 0, getFile, onExit }) {
   closeViewer();
   const root = document.getElementById('viewer'), docs = new Map(), cancel = new AbortController();
   const wideKey = 'conti-wide';
@@ -27,10 +27,7 @@ export function openViewer({ items, start = 0, fileUrl, onExit }) {
 
   const getDoc = song => {
     if (!docs.has(song.file)) {
-      const p = fetch(fileUrl(song.file), { signal: cancel.signal }).then(r => {
-        if (!r.ok) throw new Error('악보 파일을 받지 못했어요.');
-        return r.arrayBuffer();
-      }).then(openPdf);
+      const p = getFile(song.file).then(openPdf);
       p.catch(() => docs.delete(song.file));
       docs.set(song.file, p);
     }
