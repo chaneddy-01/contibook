@@ -118,6 +118,9 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
     pages.scrollLeft = cur * step();
     show();
   }
+  // 터치, 페달, 윙크 모두 손으로 밀 때처럼 한 쪽씩 넘긴다. 두 쪽을 나란히 볼 때도 같다.
+  // 두 쪽 보기의 마지막 화면에서는 왼쪽 쪽을 기준으로 되돌아가야 화면이 바로 움직인다.
+  const go = d => jump(Math.min(cur, slides.length - per()) + d);
   /* 윙크로 넘기기: 단추를 눌러 켠 동안에만 카메라를 쓴다 */
   // 영상은 화면에 보이지 않지만, 아이폰에서는 화면 안에 있어야 멈추지 않는다
   const video = h('video', { class: 'eye', muted: true, playsinline: true, 'aria-hidden': 'true' });
@@ -128,7 +131,7 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
     root.append(video);
     winkOff = watchWinks({ video,
       onState(s) { winkButton.dataset.state = s; winkButton.textContent = s === 'loading' ? '준비 중…' : '윙크넘기기'; },
-      onWink(eye) { if (!editor?.mode) jump(cur + ((eye === 'right') !== swapped ? per() : -per())); },
+      onWink(eye) { if (!editor?.mode) go((eye === 'right') !== swapped ? 1 : -1); },
       onStop(why) {
         winkOff = null;
         winkButton.setAttribute('aria-pressed', 'false');
@@ -143,7 +146,7 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
     note: edit.note,
     redraw: (p, sel, live) => { if (!p) return slides.forEach(x => x.over?.fill(listsOf(x))); const s = slides[p - 1]; if (s?.over && s.leaf.isConnected) s.over.fill([...listsOf(s), live && [live]], sel); },
     pageAt: e => { const s = slides.find(x => x.leaf?.isConnected && x.leaf.contains(e.target)); return s && { p: s.p, leaf: s.leaf, sheet: s.el }; },
-    turn: Object.assign(d => jump(cur + d * per()), { many: slides.length > 1 }),
+    turn: Object.assign(d => go(d), { many: slides.length > 1 }),
     zoom: {
       now: () => zoom,
       set(z) { zoom = z < 1.05 ? 1 : z; layout(); },
@@ -179,16 +182,16 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
     if (editor?.mode) return;
     // 왼쪽·오른쪽을 누르면 넘기고, 가운데는 메뉴를 숨긴다
     const x = (e.clientX - pages.getBoundingClientRect().left) / pages.clientWidth;
-    if (x < .3) jump(cur - per());
-    else if (x > .7) jump(cur + per());
+    if (x < .3) go(-1);
+    else if (x > .7) go(1);
     else root.classList.toggle('full');
   });
   const key = e => {
     if (editor?.mode) return;
     // 블루투스 페달은 보통 이 키들을 보낸다
     if (e.target.closest?.('button') && (e.key === ' ' || e.key === 'Enter')) return;
-    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) jump(cur + per());
-    else if (['ArrowLeft', 'PageUp'].includes(e.key)) jump(cur - per());
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) go(1);
+    else if (['ArrowLeft', 'PageUp'].includes(e.key)) go(-1);
     else if (e.key === 'Escape') onExit();
     else return;
     e.preventDefault();
