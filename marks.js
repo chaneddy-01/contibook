@@ -1,6 +1,7 @@
 // 악보 위의 스티커와 그림. 원본 파일은 바꾸지 않고, 곡이나 콘티에 { 쪽번호: [표시, ...] }로 저장한다.
 // 좌표는 쪽의 너비를 2000으로 본 값이라 화면 크기가 달라도 같은 자리에 놓인다.
 //  펜 { id, t: 'p', d }, 형광펜 { id, t: 'h', d } — d는 "M10 20l3 4 5 6" 모양(첫 점과 그다음부터의 차이)
+//  코드 { id, t: 'c', x, y, w, h, text } — 베타에서 읽은 코드 이름과 자리
 //  스티커 { id, t: 's', x, y, c, text, k } — k는 크기(없으면 1)
 export const W = 2000;
 export const COLORS = { r: ['빨강', '#e02f3a', '#fff'], y: ['노랑', '#ffd84a', '#1d1216'], b: ['파랑', '#2272dd', '#fff'], g: ['초록', '#1f8a4c', '#fff'] };
@@ -54,6 +55,11 @@ const el = (tag, props, ...kids) => {
   return e;
 };
 function draw(m, selected) {
+  if (m.t === 'c') { // 읽은 코드: 원래 글자 위에 상자를 치고 읽은 이름을 위에 적는다
+    const t = el('text', { class: 'in', fill: '#c8102e', x: -m.w / 2, y: -m.h / 2 - 7 });
+    t.textContent = m.text || '?';
+    return el('g', { class: 'sticker chord' + (selected ? ' sel' : ''), 'data-id': m.id, transform: `translate(${Number(m.x)} ${Number(m.y)})` }, el('rect', { class: 'dot', x: -m.w / 2 - 6, y: -m.h / 2 - 4, width: Number(m.w) + 12, height: Number(m.h) + 8, rx: 6 }), t);
+  }
   if (m.t !== 's') return el('path', { class: m.t === 'h' ? 'hi' : 'pen', d: m.d });
   const [, fill, ink] = COLORS[m.c] || COLORS.r, label = m.text || '', inside = [...label].length <= 2, left = m.x > W * .7;
   const g = el('g', { class: 'sticker' + (selected ? ' sel' : ''), 'data-id': m.id, transform: `translate(${Number(m.x)} ${Number(m.y)}) scale(${Number(m.k) || 1})` },
@@ -72,6 +78,6 @@ export function layers(height) {
   return { hi, top, fill(lists, sel) {
     const all = lists.flatMap(l => l || []);
     hi.replaceChildren(...all.filter(m => m.t === 'h').map(m => draw(m)));
-    top.replaceChildren(...all.filter(m => m.t === 'p').map(m => draw(m)), ...all.filter(m => m.t === 's').map(m => draw(m, m.id === sel)));
+    top.replaceChildren(...all.filter(m => m.t === 'p').map(m => draw(m)), ...all.filter(m => m.t === 's' || m.t === 'c').map(m => draw(m, m.id === sel)));
   } };
 }

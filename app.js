@@ -4,6 +4,9 @@ import { openStore, newId, NeedLogin } from './store.js';
 import { isImage, imagesToPdf } from './image.js';
 import { DEPTS } from './depts.js';
 import { openViewer, closeViewer } from './viewer.js';
+import { VERSION, BETA_KEYS } from './config.js';
+// 베타 파일에 문제가 있어도 앱은 열리게 따로 불러온다
+const beta = BETA_KEYS ? await import('./beta/keys.js').catch(() => null) : null;
 
 const $ = id => document.getElementById(id);
 const view = $('view'), dialog = $('dialog');
@@ -39,7 +42,7 @@ const about = s => [!s.dept && '부서 미정', s.fixed && '고정곡', MOODS[s.
 // 고정곡은 콘티에 저장하지 않고 볼 때 붙이므로, 고정을 켜고 끄면 모든 콘티에 바로 반영된다.
 const isFixed = i => data.songs.some(s => s.id === i.song && s.fixed); // 다른 부서의 고정곡은 보통 곡이다
 const fixedSongs = () => data.songs.filter(s => s.fixed).sort((a, b) => a.fixed - b.fixed);
-const playlist = set => [...set.items.filter(i => !isFixed(i)), ...fixedSongs().map(s => ({ id: s.id, song: s.id, key: set.items.find(i => i.song === s.id)?.key || '', form: set.forms?.[s.id] || '', marks: set.marks?.[s.id], fixed: true }))]; // 고정곡의 송폼과 그림은 콘티의 forms, marks에 따로 둔다
+const playlist = set => [...set.items.filter(i => !isFixed(i)), ...fixedSongs().map(s => ({ id: s.id, song: s.id, key: set.keys?.[s.id]?.key || set.items.find(i => i.song === s.id)?.key || '', notes: set.keys?.[s.id]?.notes, form: set.forms?.[s.id] || '', marks: set.marks?.[s.id], fixed: true }))]; // 고정곡의 송폼과 그림은 콘티의 forms, marks에 따로 둔다
 const setsOn = d => data.sets.filter(s => s.date === d).sort((a, b) => a.created - b.created);
 
 async function run(fn) { // 저장이 안 되면 반드시 알린다
@@ -53,12 +56,12 @@ async function run(fn) { // 저장이 안 되면 반드시 알린다
 /* ---------- 화면 ---------- */
 function render() {
   // 누르는 중, 입력 중, 끄는 중이면 끝난 뒤에 다시 그린다(누르던 버튼이 사라지지 않게)
-  if (pressing || dragging || (view.contains(document.activeElement) && document.activeElement.matches('input'))) { waiting = true; return; }
+  if (pressing || dragging || (view.contains(document.activeElement) && document.activeElement.matches('input,select'))) { waiting = true; return; }
   waiting = false;
   for (const b of document.querySelectorAll('nav button')) b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   document.querySelector('nav').hidden = $('more').hidden = !dept;
   $('more').textContent = deptName(dept) || '';
-  if (!dept) return view.replaceChildren(h('div', { class: 'login' }, h('h2', {}, '부서를 골라 주세요'), h('p', { class: 'dim' }, '부서마다 달력과 악보가 따로 있어요. 나중에 위쪽 부서 이름을 눌러 바꿀 수 있어요.'), deptButtons()));
+  if (!dept) return view.replaceChildren(h('div', { class: 'login' }, h('h2', {}, '부서를 골라 주세요'), h('p', { class: 'dim' }, '부서마다 달력과 악보가 따로 있어요. 나중에 위쪽 부서 이름을 눌러 바꿀 수 있어요.'), deptButtons(), version()));
   const top = view.scrollTop;
   view.replaceChildren(tab === 'cal' ? calendar() : library());
   view.scrollTop = top;
@@ -67,6 +70,7 @@ view.addEventListener('pointerdown', () => { pressing = true; });
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => setTimeout(() => { pressing = false; if (waiting) render(); }, 40));
 view.addEventListener('focusout', () => setTimeout(() => { if (waiting) render(); }, 250));
 
+const version = () => h('p', { class: 'dim version' }, `콘티북 ${VERSION}`);
 const deptButtons = () => DEPTS.map(d => h('button', { class: d.id === dept ? 'main' : '', 'aria-pressed': String(d.id === dept), 'data-dept': d.id, onclick() { dialog.close(); setDept(d.id); view.scrollTop = 0; render(); } }, d.name));
 
 function calendar() {
@@ -110,19 +114,24 @@ function setCard(set) {
       else { const x = d.items.find(i => i.id === it.id); if (x) x.form = v; }
     }); } });
   const drawButton = (it, name) => songOf(it.song) && h('button', { class: 'draw', 'aria-label': `${name} 그리기`, onclick: () => { location.hash = `draw-${set.id}-${it.id}`; } }, '그리기');
+  const keyInput = (it, song, name) => {
+    const save = fn => change(d => { if (it.fixed) { const x = { key: it.key, notes: it.notes, ...d.keys?.[it.song] }; fn(x); d.keys = { ...d.keys, [it.song]: x }; } else { const x = d.items.find(i => i.id === it.id); if (x) fn(x); } });
+    if (beta) return beta.keyControls({ store, songOf, render, run }, { song, item: it, name, save, check: () => { location.hash = `chords-${set.id}-${it.id}`; } });
+    return it.fixed ? [] : [h('input', { class: 'k', id: 'key-' + it.id, 'aria-label': `${name} 키`, placeholder: song?.key || '키', maxlength: '12', value: it.key || '', onchange: e => save(x => { x.key = e.target.value.trim(); }) })];
+  };
   items.forEach((it, n) => {
+    const [keyBox, keyState] = edit ? keyInput(it, songOf(it.song), songOf(it.song)?.title || '지워진 악보') : [];
     const song = songOf(it.song), name = song?.title || '지워진 악보', key = it.key || song?.key;
-    if (edit && it.fixed) return list.append(h('li', { class: 'row' }, h('span', { class: 'ic' }), h('span', { class: 't' }, name), h('span', { class: 'dim' }, '고정곡 · 항상 맨 뒤'), drawButton(it, name), formInput(it, name)));
+    if (edit && it.fixed) return list.append(h('li', { class: 'row' }, h('span', { class: 'ic' }), h('span', { class: 't' }, name, h('span', { class: 'dim' }, beta ? ' 고정곡' : '')), beta ? keyBox : h('span', { class: 'dim' }, '고정곡 · 항상 맨 뒤'), drawButton(it, name), keyState, formInput(it, name)));
     list.append(edit
       ? h('li', { class: 'row', 'data-id': it.id },
         h('button', { class: 'ic grip', 'aria-label': `${name} 끌어서 옮기기`, onpointerdown: e => drag(e, list, shift) }, '≡'),
         h('span', { class: 't' }, name),
-        h('input', { class: 'k', id: 'key-' + it.id, 'aria-label': `${name} 키`, placeholder: song?.key || '키', maxlength: '12', value: it.key || '',
-          onchange: e => { const v = e.target.value.trim(); change(d => { const x = d.items.find(i => i.id === it.id); if (x) x.key = v; }); } }),
+        keyBox || h('span'),
         drawButton(it, name),
         h('button', { class: 'ic', 'aria-label': `${name} 위로`, disabled: n === 0, onclick: () => shift(it.id, n - 1) }, '▲'),
         h('button', { class: 'ic', 'aria-label': `${name} 아래로`, disabled: n === own - 1, onclick: () => shift(it.id, n + 1) }, '▼'),
-        h('button', { class: 'ic', 'aria-label': `${name} 빼기`, onclick: () => change(d => { d.items = d.items.filter(i => i.id !== it.id); }) }, '✕'), formInput(it, name))
+        h('button', { class: 'ic', 'aria-label': `${name} 빼기`, onclick: () => change(d => { d.items = d.items.filter(i => i.id !== it.id); }) }, '✕'), keyState, formInput(it, name))
       : h('li', { class: 'row' }, h('button', { class: 'go', onclick: () => play(set.id, n) },
         h('span', { class: 'n' }, n + 1), h('span', { class: 't' }, h('b', {}, name), song && about(song) && h('span', { class: 'dim' }, about(song)), it.form && h('span', { class: 'song-form' }, it.form)), key && h('span', { class: 'key' }, key))));
   });
@@ -392,19 +401,25 @@ async function upload(songs) {
 /* ---------- 주소와 악보 보기 ---------- */
 function play(id, n) { startAt = n; location.hash = 'view-' + id; }
 function route() {
-  const [, kind, id, part] = /^#(view|song|day|draw)-([^-]+(?:-\d\d-\d\d)?)(?:-(.+))?$/.exec(location.hash) || [];
-  const set = ['view', 'draw'].includes(kind) && all.sets.find(s => s.id === id), song = kind === 'song' && songOf(id);
+  const [, kind, id, part] = /^#(view|song|day|draw|chords)-([^-]+(?:-\d\d-\d\d)?)(?:-(.+))?$/.exec(location.hash) || [];
+  const set = ['view', 'draw', 'chords'].includes(kind) && all.sets.find(s => s.id === id), song = kind === 'song' && songOf(id);
   const exit = to => () => { closeViewer(); location.replace('#' + to); };
   const linked = (set || song)?.dept; // 다른 부서의 콘티 주소를 받았으면 그 부서로 옮겨 연다
   if (linked && linked !== dept && deptName(linked)) setDept(linked);
   const items = set ? playlist(set) : [];
-  const drawOn = kind === 'draw' && items.find(i => i.id === part && songOf(i.song));
+  const drawOn = (kind === 'draw' || kind === 'chords' && beta) && items.find(i => i.id === part && songOf(i.song));
   // 바뀐 표시만 최신 내용에 합쳐 저장한다
   const saveMarks = (col, docId, pick) => ops => run(() => store.change(col, docId, d => { pick(d, now => merge(now, ops)); checkSize(d); }));
-  if (drawOn) { // 이 콘티에만 보이는 그림
+  const shown = (i, s) => ({ key: i.key || s?.key, ...(({ label, change }) => ({ ...(label && { key: label }), change }))(beta?.changeFor(s, i) || {}) }); // 다른 키로 바꿔 보는 곡
+  if (drawOn && kind === 'chords') { // 읽은 코드 확인하고 고치기
     const s = songOf(drawOn.song);
     day = set.date; month = day.slice(0, 7); tab = 'cal'; editing = set.id; render();
-    openViewer({ getFile: store.getFile, onExit: exit('day-' + set.date), items: [{ title: s.title, key: drawOn.key || s.key, song: s, marks: [s.marks, drawOn.marks] }],
+    openViewer({ getFile: store.getFile, onExit: exit('day-' + set.date), items: [{ title: s.title, key: s.key, song: s, marks: [beta.chordsOf(s)] }],
+      edit: { tools: ['chord'], begin: 'chord', save: saveMarks('songs', s.id, (d, add) => beta.setChords(d, add(beta.chordsOf(d)))) } });
+  } else if (drawOn) { // 이 콘티에만 보이는 그림
+    const s = songOf(drawOn.song);
+    day = set.date; month = day.slice(0, 7); tab = 'cal'; editing = set.id; render();
+    openViewer({ getFile: store.getFile, onExit: exit('day-' + set.date), items: [{ title: s.title, ...shown(drawOn, s), song: s, marks: [s.marks, drawOn.marks] }],
       edit: { tools: ['draw'], begin: 'draw', note: '이 콘티에만', save: saveMarks('sets', set.id, (d, add) => {
         if (drawOn.fixed) return void (d.marks = { ...d.marks, [s.id]: add(d.marks?.[s.id]) });
         const it = d.items.find(i => i.id === drawOn.id);
@@ -413,7 +428,7 @@ function route() {
       }) } });
   } else if (items.length) {
     day = set.date; month = day.slice(0, 7); tab = 'cal'; render();
-    openViewer({ getFile: store.getFile, start: startAt, onExit: exit('day-' + set.date), items: items.map(i => { const s = songOf(i.song); return { title: s?.title || '지워진 악보', key: i.key || s?.key, form: i.form, song: s, marks: [s?.marks, i.marks] }; }) });
+    openViewer({ getFile: store.getFile, start: startAt, onExit: exit('day-' + set.date), items: items.map(i => { const s = songOf(i.song); return { title: s?.title || '지워진 악보', ...shown(i, s), form: i.form, song: s, marks: [s?.marks, i.marks] }; }) });
   } else if (song) {
     tab = 'songs'; render();
     openViewer({ getFile: store.getFile, onExit: exit('songs'), items: [{ title: song.title, key: song.key, song, marks: [song.marks] }],
@@ -431,7 +446,7 @@ for (const b of document.querySelectorAll('nav button')) b.addEventListener('cli
 /* ---------- 시작 ---------- */
 for (const id of ['more', 'home']) $(id).addEventListener('click', () => {
   if (!ready || !dept) return; // 로그인 전이거나 이미 고르는 화면
-  show(h('div', { style: 'display:grid;gap:12px' }, h('h3', {}, '부서 바꾸기'), deptButtons(),
+  show(h('div', { style: 'display:grid;gap:12px' }, h('h3', {}, '부서 바꾸기'), deptButtons(), version(),
     h('div', { class: 'acts' }, store.canLogout && h('button', { id: 'logout', class: 'plain left', onclick: askLogout }, '로그아웃'), cancelBtn('닫기'))));
 });
 const askLogout = () => confirmBox('로그아웃할까요? 이 기기에 받아 둔 악보도 지워지고, 다시 들어오려면 팀 코드가 필요해요.', '로그아웃', async () => {

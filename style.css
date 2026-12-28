@@ -118,3 +118,9 @@ fieldset .dim{overflow-wrap:anywhere}
 /* 윙크넘기기: 노란 단추는 얼굴이 보이는 중, 노란 테두리는 얼굴을 찾는 중 */
 .eye{position:absolute;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none}
 #viewer .bar button#wink[aria-pressed=true]{border-color:var(--mark);color:var(--mark);font-weight:600}#viewer .bar button#wink[aria-pressed=true][data-state=face]{background:var(--mark);color:#1d1216}
+
+/* v1.2 베타: 키 바꾸기 */
+.row:has(select.k){column-gap:4px}.row:has(select.k) .t{flex-basis:calc(100% - 52px)}.row select.k{flex:0 1 auto;width:auto;min-width:0;max-width:92px;min-height:44px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:0 8px}
+.row .read{flex:1 0 100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-left:48px}.row .read .dim{flex:1 1 auto}
+.chord .dot{fill:#ffe54a55;stroke:#c8102e;stroke-width:3}.chord.sel .dot{stroke-width:6}.row:has(select.k) .draw{padding-inline:10px}.marks .chord text.in{font-size:38px;stroke:#fff;stroke-width:10}
+.version{margin-top:16px;text-align:center;font-size:14px}

@@ -25,7 +25,7 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
   const fit = h('button', { onclick() { wide = !wide; try { localStorage[wideKey] = wide ? '1' : ''; } catch { /* 저장 불가 */ } layout(); } });
   const mine = structuredClone(edit && items[0].marks.at(-1) || {});
   const listsOf = s => edit ? [...items[s.i].marks.slice(0, -1).map(m => m?.[s.p]), mine[s.p]] : (items[s.i].marks || []).map(m => m?.[s.p]);
-  const NAMES = { sticker: '스티커추가', draw: '그리기' };
+  const NAMES = { sticker: '스티커추가', draw: '그리기', chord: '코드 확인' };
   const winkButton = slides.length > 1 && !edit?.begin && h('button', { id: 'wink', 'aria-pressed': 'false', onclick: () => winkOff ? winkOff() : winkOn() }, '윙크넘기기');
   const swapKey = 'conti-wink-swap';
   let winkOff = null, swapped = false;
@@ -80,6 +80,7 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
       const leaf = h('div', { class: 'leaf', style: `width:${Math.floor(box.width * css)}px;height:${Math.floor(box.height * css)}px` }, c, over.hi, over.top);
       s.task = page.render({ canvasContext: c.getContext('2d'), viewport: vp });
       await s.task.promise;
+      if (items[s.i].change && !stale()) await items[s.i].change(c, s.p); // 다른 키로 바꿔 보기
       if (!stale()) { drop(s); s.leaf = leaf; s.base = [box.width * css / zoom, box.height * css / zoom]; s.over = over; over.fill(listsOf(s)); s.el.replaceChildren(leaf); }
     } catch (e) {
       if (stale() || e?.name === 'RenderingCancelledException') return;

@@ -44,7 +44,7 @@ export async function serve({ code, port = 0 }) {
     try {
       const jwt = /^Bearer [^.]+\.([^.]+)\./.exec(req.headers.authorization || '')?.[1];
       const claims = jwt ? JSON.parse(Buffer.from(jwt, 'base64url')) : null;
-      if (p === '/config.js') return send(200, `export const CLOUD = { url: location.origin, key: 'sb_publishable_test' };\nexport const TEAM_EMAIL = '${TEAM.email}';`, 'text/javascript');
+      if (p === '/config.js') return send(200, fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8').replace(/CLOUD = \{.*\}/, "CLOUD = { url: location.origin, key: 'sb_publishable_test' }"), 'text/javascript');
       if (p === '/auth/v1/token') {
         const b = body();
         if (b.email !== TEAM.email || b.password !== code) return send(400, { code: 'invalid_credentials', error_code: 'invalid_credentials', msg: 'Invalid login credentials' });
@@ -77,7 +77,7 @@ export async function serve({ code, port = 0 }) {
         return ok ? send(200, files.get(name), 'application/pdf') : send(400, { statusCode: '404', error: 'not_found', message: 'Object not found' });
       }
       const f = path.join(ROOT, p === '/' ? 'index.html' : path.normalize(p));
-      const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm' }[path.extname(f)] || 'text/plain';
+      const type = { '.mjs': 'text/javascript', '.onnx': 'application/octet-stream', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm' }[path.extname(f)] || 'text/plain';
       if (f.startsWith(ROOT) && fs.existsSync(f)) { res.writeHead(200, { 'content-type': type }); return res.end(fs.readFileSync(f)); }
       send(404, { message: 'not found' });
     } catch (e) { send(e.code === '42501' ? 403 : 400, { code: e.code, message: e.message }); }

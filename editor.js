@@ -49,16 +49,17 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
     for (const b of colors) b.setAttribute('aria-pressed', String(b.dataset.color === (find()?.c || color)));
     back.disabled = !undo.length;
     erase.disabled = text.disabled = !find();
-    text.placeholder = find() ? '글씨 (안 적어도 돼요)' : '먼저 악보를 누르세요';
+    text.placeholder = mode === 'chord' ? (find() ? '코드 (예: G/B)' : '고칠 코드를 누르세요') : find() ? '글씨 (안 적어도 돼요)' : '먼저 악보를 누르세요';
+    text.setAttribute('aria-label', mode === 'chord' ? '코드 이름' : '스티커 글씨');
     const zoomed = zoom.now() > 1;
     size.textContent = zoomed ? '축소' : '확대';
-    hint.textContent = (note ? `${note} 보여요. ` : '') + (mode === 'sticker' ? '두 손가락을 벌리면 스티커나 악보가 커져요.' : zoomed ? '두 손가락으로 밀면 악보가 움직여요.' : tool === 'e' ? '지울 선을 문지르세요.' : '악보에 바로 그리세요. 두 손가락을 벌리면 악보가 커져요.');
+    hint.textContent = (note ? `${note} 보여요. ` : '') + (mode === 'chord' ? '빨간 글씨가 읽은 코드예요. 틀린 것은 눌러서 고치고, 빠진 곳은 눌러서 넣으세요.' : mode === 'sticker' ? '두 손가락을 벌리면 스티커나 악보가 커져요.' : zoomed ? '두 손가락으로 밀면 악보가 움직여요.' : tool === 'e' ? '지울 선을 문지르세요.' : '악보에 바로 그리세요. 두 손가락을 벌리면 악보가 커져요.');
   }
   function start(m) {
     before ??= structuredClone(marks);
     mode = m;
     undo = [];
-    bar.replaceChildren(...(m === 'draw' ? tools : [...colors, text, erase]), back, size, ...(turn.many ? [prev, next] : []), quit, done, hint);
+    bar.replaceChildren(...(m === 'draw' ? tools : [...(m === 'chord' ? [] : colors), text, erase]), back, size, ...(turn.many ? [prev, next] : []), quit, done, hint);
     quit.hidden = true;
     select(null);
   }
@@ -87,7 +88,7 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
   /* ---------- 손가락과 펜 ---------- */
   const at = (e, leaf) => { const r = leaf.getBoundingClientRect(), k = W / r.width; return [Math.round((e.clientX - r.left) * k), Math.round((e.clientY - r.top) * k)]; };
   const inside = ([x, y], leaf) => { const r = leaf.getBoundingClientRect(); return [Math.max(0, Math.min(W, x)), Math.max(0, Math.min(Math.round(W * r.height / r.width), y))]; };
-  const wipe = pt => { const list = marks[live.p] || [], left = list.filter(m => m.t === 's' || !touches(m, pt, 24)); if (left.length < list.length) { if (!live.kept) { keep(live.p); live.kept = true; } set(live.p, left); } };
+  const wipe = pt => { const list = marks[live.p] || [], left = list.filter(m => m.t === 's' || m.t === 'c' || !touches(m, pt, 24)); if (left.length < list.length) { if (!live.kept) { keep(live.p); live.kept = true; } set(live.p, left); } };
   function cancel() { // 두 번째 손가락이 닿으면 그리던 것은 없던 일로 하고 악보를 움직인다
     if (live?.kept) { const [p, list] = undo.pop(); if (live.t === 's') sel = null; set(p, list); select(null); } else if (live?.id) redraw(live.p, sel?.id);
     live = null;
@@ -129,13 +130,13 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
       return;
     }
     const pt = at(e, s.leaf);
-    if (mode === 'sticker') {
+    if (mode !== 'draw') {
       const id = e.target.closest?.('[data-id]')?.dataset.id, old = id && (marks[s.p] || []).find(m => m.id === id);
       typed = null;
       if (old) live = { t: 's', p: s.p, leaf: s.leaf, id, off: [old.x - pt[0], old.y - pt[1]], from: pt };
       else {
         keep(s.p);
-        const m = { id: newId(), t: 's', x: pt[0], y: pt[1], c: color, text: '' };
+        const like = (marks[s.p] || []).find(c => c.t === 'c'), m = mode === 'chord' ? { id: newId(), t: 'c', x: pt[0], y: pt[1], w: 64, h: like?.h || 34, text: '' } : { id: newId(), t: 's', x: pt[0], y: pt[1], c: color, text: '' };
         marks[s.p] = [...(marks[s.p] || []), m];
         live = { t: 's', p: s.p, leaf: s.leaf, id: m.id, off: [0, 0], from: pt, kept: true, fresh: true, before: sel };
       }
