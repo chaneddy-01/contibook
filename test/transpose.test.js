@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { interval, moveChord, guessKey, parseKey } from '../beta/transpose.js';
-import { toChord, splitChords } from '../beta/image.js';
+import { toChord, splitChords, wholeSymbols } from '../beta/image.js';
 
 const move = (from, to, ...c) => c.map(x => moveChord(x, interval(from, to)));
 test('코드를 새 키에 맞는 이름으로 옮긴다', () => {
@@ -25,4 +25,10 @@ test('글자가 코드인지 가려낸다', () => {
   for (const c of ['C', 'F#m7', 'Bb', 'Gsus4', 'A7sus4', 'Dm7(b5)', 'E/G#', 'Cmaj7', 'Bdim', 'Gm7/C']) assert.equal(toChord(c), c);
   for (const c of ['Amen', 'God', 'Capo', 'H', '4', 'Verse', '']) assert.equal(toChord(c), null, c);
   assert.deepEqual(splitChords('Dm7D7/F#').map(x => x[0]), ['Dm7', 'D7/F#']);
+});
+test('음높이나 자리를 모르는 음표가 있는 줄을 가려낸다', () => {
+  assert.equal(wholeSymbols('clef_G2||||10;note_4|C5|||50;rest_4||||90'), true);
+  assert.equal(wholeSymbols('clef_G2||||10;note_4||||50'), false);
+  assert.equal(wholeSymbols('note_4|C5|||NaN'), false);
+  assert.equal(wholeSymbols(undefined), true);
 });

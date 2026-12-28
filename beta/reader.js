@@ -126,7 +126,7 @@ async function readNotes(img, staffs) {
   await model.release(); // 휴대폰 메모리를 아끼려고 한 번에 하나만 올려 둔다
   model = await open('notes-2.onnx');
   const caches = model.inputNames.filter(n => n.startsWith('cache_in')), out = [], id = v => new ort.Tensor('int64', BigInt64Array.of(BigInt(v)), [1, 1]);
-  const top = t => { let b = 0; const n = t.dims.at(-1), o = t.data.length - n; for (let i = 1; i < n; i++) if (t.data[o + i] > t.data[o + b]) b = i; return b; };
+  const top = (t, from = 0) => { let b = from; const n = t.dims.at(-1), o = t.data.length - n; for (let i = from + 1; i < n; i++) if (t.data[o + i] > t.data[o + b]) b = i; return b; };
   for (const [i, context] of seen.entries()) {
     tell({ step: 'notes', part: .5 + i / pics.length / 2 });
     let now = { rhythms: 1, pitchs: 0, lifts: 0, articulations: 0, slurs: 0 }, cache = caches.map(() => float(new Float32Array(0), [1, 8, 0, 64]));
@@ -138,6 +138,7 @@ async function readNotes(img, staffs) {
       const r = await model.run(feeds);
       now = Object.fromEntries(Object.keys(now).map(k => [k, top(r['out_' + k])]));
       if (now.rhythms === 2) break;
+      if (words.rhythm[now.rhythms].startsWith('note')) now.pitchs = top(r.out_pitchs, 2); // 음높이 없는 음표는 그릴 수 없다. 0과 1은 '없음'
       cache = caches.map(c => r[c.replace('in', 'out')]);
       const [x, y] = r.attention.data, [px, py] = pics[i].toPage(x, y);
       list.push({ r: words.rhythm[now.rhythms], p: words.pitch[now.pitchs], l: words.lift[now.lifts], s: words.slur[now.slurs], v: words.position[top(r.out_positions)], x: px, y: py });

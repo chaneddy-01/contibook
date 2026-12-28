@@ -3,6 +3,7 @@
 // 콘티의 곡에는 key(보고 싶은 키)와 notes(음표까지 바꿀지)만 적는다.
 import { h, toast } from '../dom.js';
 import { openPdf } from '../pdf.js';
+import { wholeSymbols } from './image.js';
 import { checkSize } from '../marks.js';
 import { parseKey, interval, guessKey, fitOctave, drawTransposed, MAJORS, MINORS } from './transpose.js';
 
@@ -15,7 +16,8 @@ export function originalKey(song) {
   return read ? guessKey(allChords(read), Object.values(read.staffs || {}).flat()) : null;
 }
 const wanted = (song, item) => { const by = item.key && interval(originalKey(song) || '', item.key); return by && by.semis ? by : null; };
-const ready = (song, item) => { const r = readOf(song); return !!r?.chords && (!item.notes || !!r.notes); };
+const notesOf = read => !!read?.notes && Object.values(read.staffs || {}).flat().every(s => wholeSymbols(s.notes)); // 잘못 읽힌 음표가 있으면 다시 읽는다
+const ready = (song, item) => { const r = readOf(song); return !!r?.chords && (!item.notes || notesOf(r)); };
 
 // 악보 보기에서 쓸 것: 화면에 적을 키와, 그려진 쪽을 새 키로 고치는 함수
 export function changeFor(song, item) {
@@ -23,7 +25,10 @@ export function changeFor(song, item) {
   if (!by) return {};
   if (!read?.chords) return { label: `${originalKey(song)} (${item.key}로 바꾸기 전)` };
   const pages = pagesOf(song, read), notes = !!(item.notes && read.notes), move = notes ? fitOctave(pages, by) : by;
-  return { label: `${originalKey(song)} → ${item.key}${notes ? '' : ' (코드만)'}`, change: (canvas, p) => drawTransposed(canvas, pages[p - 1], move, notes) };
+  return { label: `${originalKey(song)} → ${item.key}${notes ? '' : ' (코드만)'}`, change: async (canvas, p) => {
+    const left = await drawTransposed(canvas, pages[p - 1], move, notes);
+    return left ? `음표를 바꾸지 못한 줄이 ${left}줄 있어요. 그 줄은 원래 음표예요.` : '';
+  } };
 }
 
 /* ---------- 읽기 ---------- */
@@ -86,7 +91,7 @@ async function readSong(store, songOf, id, notes) {
     });
   }
   song = songOf(id);
-  if (notes && song && !readOf(song)?.notes) {
+  if (notes && song && !notesOf(readOf(song))) {
     const got = await pass(store, song, { notes: true }, '음표를');
     await save(r => { r.staffs = Object.fromEntries(Object.entries(got).map(([p, v]) => [p, v.staffs])); r.notes = true; });
   }

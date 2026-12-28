@@ -198,10 +198,12 @@ export function placeSymbols({ gray, w, h }, s, list) {
     }
     best = next; from.push(back);
   }
-  let c = best.indexOf(Math.max(...best));
+  let c = Math.max(0, best.indexOf(Math.max(...best)));
   for (let j = events.length - 1; j >= 0; j--) { list[events[j].i].x = s.x0 + (c + .5) * cell; c = from[j][c]; }
   return list;
 }
 // 저장할 수 있게 짧은 글자로 줄인다
 export const packSymbols = list => list.map(t => [t.r, t.p, t.l, t.s, Math.round(t.x)].map(v => v === '.' || v === '_' ? '' : v).join('|')).join(';');
+// 음높이나 자리를 모르는 음표가 섞이면 그 줄은 새로 그릴 수 없다
+export const wholeSymbols = text => openSymbols(text).every(t => Number.isFinite(t.x) && (!t.r.startsWith('note') || /^[A-G]\d$/.test(t.p)));
 export const openSymbols = text => text ? text.split(';').map(t => { const [r, p, l, s, x] = t.split('|'); return { r, p, l, s, x: Number(x) }; }) : [];

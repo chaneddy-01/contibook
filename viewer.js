@@ -72,16 +72,24 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
       if (stale()) return;
       const box = page.getViewport({ scale: 1 }), w = step(), hh = pages.clientHeight;
       const css = zoom * (wide ? w / box.width : Math.min(w / box.width, hh / box.height));
-      let k = css * Math.min(self.devicePixelRatio || 1, 3);
-      k = Math.min(k, Math.sqrt(12e6 / (box.width * box.height))); // 아이폰 캔버스 한도
-      const vp = page.getViewport({ scale: k });
-      const c = h('canvas', { width: Math.floor(vp.width), height: Math.floor(vp.height), role: 'img', 'aria-label': `${items[s.i].title} ${s.p}쪽` });
+      const draw = async (most, change) => {
+        const k = Math.min(css * Math.min(self.devicePixelRatio || 1, 3), Math.sqrt(most / (box.width * box.height))), viewport = page.getViewport({ scale: k });
+        const canvas = h('canvas', { width: Math.floor(viewport.width), height: Math.floor(viewport.height), role: 'img', 'aria-label': `${items[s.i].title} ${s.p}쪽` });
+        try {
+          s.task = page.render({ canvasContext: canvas.getContext('2d'), viewport });
+          await s.task.promise;
+          return [canvas, change && !stale() ? await change(canvas, s.p) : ''];
+        } catch (e) { canvas.width = canvas.height = 0; throw e; }
+      };
+      const { change } = items[s.i]; // 다른 키로 바꿔 보기
+      const [c, note] = await draw(12e6, change).catch(async e => { // 12e6: 아이폰 캔버스 한도
+        if (!change || stale() || e?.name === 'RenderingCancelledException') throw e;
+        console.warn(e);
+        return [(await draw(6e6))[0], '새 키로 바꾸지 못해 원래 악보를 보여 드려요.']; // 예배 중에도 악보는 꼭 보이게
+      });
       const over = layers(Math.round(W * box.height / box.width));
       const leaf = h('div', { class: 'leaf', style: `width:${Math.floor(box.width * css)}px;height:${Math.floor(box.height * css)}px` }, c, over.hi, over.top);
-      s.task = page.render({ canvasContext: c.getContext('2d'), viewport: vp });
-      await s.task.promise;
-      if (items[s.i].change && !stale()) await items[s.i].change(c, s.p); // 다른 키로 바꿔 보기
-      if (!stale()) { drop(s); s.leaf = leaf; s.base = [box.width * css / zoom, box.height * css / zoom]; s.over = over; over.fill(listsOf(s)); s.el.replaceChildren(leaf); }
+      if (!stale()) { drop(s); s.leaf = leaf; s.base = [box.width * css / zoom, box.height * css / zoom]; s.over = over; over.fill(listsOf(s)); s.el.replaceChildren(...[leaf, note && h('p', { class: 'warn', role: 'status' }, note)].filter(Boolean)); }
     } catch (e) {
       if (stale() || e?.name === 'RenderingCancelledException') return;
       s.size = '';

@@ -1,5 +1,5 @@
 // 읽어 둔 코드와 음표를 새 키로 옮겨 악보 그림 위에 다시 그린다. 가사와 나머지는 원본 그대로 둔다.
-import { flatten, blobs, stepOf, middleOf, openSymbols } from './image.js';
+import { flatten, blobs, stepOf, middleOf, openSymbols, wholeSymbols } from './image.js';
 
 const NATURAL = [0, 2, 4, 5, 7, 9, 11], LETTERS = 'CDEFGAB', SHARPS = [3, 0, 4, 1, 5, 2, 6]; // 파도솔레라미시
 const mod = (a, n) => ((a % n) + n) % n;
@@ -58,15 +58,19 @@ export function fitOctave(pages, by) {
 let font = null;
 const loadFont = () => font ??= new FontFace('contibook-music', `url(${new URL('./lib/music.woff2', import.meta.url).href})`).load().then(f => { document.fonts.add(f); }).catch(e => { font = null; throw e; });
 
+// 돌려주는 값: 음표를 바꾸지 못해 원래 음표로 남긴 줄의 수
 // canvas: 원본이 그려진 쪽. page: { chords: [...], staffs: [...] } — 좌표는 쪽 너비 2000 기준
 export async function drawTransposed(canvas, page, by, withNotes) {
   const ctx = canvas.getContext('2d'), k = canvas.width / 2000;
+  let left = 0;
   ctx.save();
   try {
     const staffs = withNotes ? page.staffs.filter(s => s.notes) : [], chords = (page.chords || []).filter(c => c.text), tall = chords.map(c => c.h).sort((a, b) => a - b)[chords.length >> 1];
-    if (staffs.length) await loadFont();
     for (const c of chords) cover(ctx, canvas, (c.x - c.w / 2 - c.h * .22) * k, (c.y - c.h * .62) * k, (c.w + c.h * .44) * k, c.h * 1.24 * k); // 원래 코드를 종이 색으로 덮는다
-    staffs.forEach((s, i) => drawStaff(ctx, k, staffs, i, by));
+    if (staffs.length) {
+      const font = await loadFont().then(() => true, e => { console.warn(e); return false; });
+      for (let i = 0; i < staffs.length; i++) if (!font || !tryStaff(ctx, k, staffs, i, by)) left++;
+    }
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = '#111';
     for (const c of chords) {
       const t = moveChord(c.text, by), x = c.x - c.w / 2 + 2, next = chords.filter(b => Math.abs(b.y - c.y) < tall * .7 && b.x > c.x).map(b => b.x - b.w / 2);
@@ -74,6 +78,20 @@ export async function drawTransposed(canvas, page, by, withNotes) {
       const room = (Math.min(1996, ...next) - x - c.h * .15) * k; // 다음 코드와 겹치지 않게 조금 좁힌다
       ctx.fillText(t, x * k, c.y * k, Math.max(room, ctx.measureText(t).width * .7));
     }
+  } finally { ctx.restore(); }
+  return left;
+}
+function tryStaff(ctx, k, staffs, i, by) { // 그리다가 잘못되면 그 줄을 원래대로 돌려놓는다
+  const s = staffs[i], { width, height } = ctx.canvas;
+  if (!wholeSymbols(s.notes)) return false;
+  const top = Math.max(0, Math.floor((Math.min(...s.line) - 14 * s.u) * k)), bottom = Math.min(height, Math.ceil((Math.max(...s.line) + 14 * s.u) * k));
+  if (bottom - top < 1) return false;
+  const before = ctx.getImageData(0, top, width, bottom - top);
+  ctx.save();
+  try { return drawStaff(ctx, k, staffs, i, by); } catch (e) {
+    console.warn(e);
+    ctx.putImageData(before, 0, top);
+    return false;
   } finally { ctx.restore(); }
 }
 function cover(ctx, canvas, x, y, w, h) {
@@ -115,6 +133,7 @@ function repaint({ data }, flat, paint, w, h, cell) {
 const line = s => { const at = x => { const f = Math.max(0, Math.min(12, (x - s.x0) / (s.x1 - s.x0) * 12)), i = Math.min(11, Math.floor(f)); return s.line[i] + (s.line[i + 1] - s.line[i]) * (f - i); }; return at; };
 const levels = d => d >= 128 ? 5 : d >= 64 ? 4 : d >= 32 ? 3 : d >= 16 ? 2 : d >= 8 ? 1 : 0;
 
+// 새로 그렸으면 true
 function drawStaff(ctx, k, staffs, index, by) {
   const s = staffs[index], u = s.u, midline = line(s), list = openSymbols(s.notes), canvas = ctx.canvas;
   /* 1. 읽은 것을 새 키로 옮긴다 */
@@ -142,7 +161,7 @@ function drawStaff(ctx, k, staffs, index, by) {
       items.push({ kind: 'note', three, d, grace: t.r.includes('G'), dots: t.r.split('.').length - 1, heads: [head], x: t.x, slur: t.s, beam: /beam(Start|Continue|Stop)/.exec(t.s)?.[1] });
     }
   });
-  if (!items.some(i => i.kind === 'note')) return;
+  if (!items.some(i => i.kind === 'note')) return false;
   if (!items.some(i => i.kind === 'key')) { oldKey = 0; newKey = turnKey(0); items.splice(items.findIndex(i => i.kind !== 'clef'), 0, { kind: 'key', old: 0, key: newKey, x: s.x0 + 4 * u, clef: items.find(i => i.kind === 'clef')?.clef || 34 }); }
   const notes = items.filter(i => i.kind === 'note');
   /* 묶음과 기둥 방향 */
@@ -161,7 +180,7 @@ function drawStaff(ctx, k, staffs, index, by) {
   const X0 = Math.max(0, Math.floor((s.x0 - 1.5 * u) * k)), X1 = Math.min(canvas.width, Math.ceil((s.x1 + 1.5 * u) * k));
   const top = Math.max(0, Math.floor((Math.min(...s.line) - Math.min(8.5, other(-1)) * u) * k)), bottom = Math.min(canvas.height, Math.ceil((Math.max(...s.line) + Math.min(8.5, other(1)) * u) * k));
   const w = X1 - X0, h = bottom - top;
-  if (w < 10 || h < 10) return;
+  if (w < 10 || h < 10) return false;
   const patch = times.map(t => { const a = Math.max(0, Math.round((t.x - 1.35 * u) * k)), b = Math.round((midline(t.x) - 2.1 * u) * k); return { t, img: ctx.getImageData(a, b, Math.round(2.7 * u * k), Math.round(4.2 * u * k)), y: b }; });
   const area = ctx.getImageData(X0, top, w, h), flat = flatten(area).gray, on = new Uint8Array(w * h);
   for (let i = 0; i < on.length; i++) on[i] = flat[i] < 205 ? 1 : 0;
@@ -284,4 +303,5 @@ function drawStaff(ctx, k, staffs, index, by) {
     const y0 = Y(x0, q(a) + sgn * 1.4), y1 = Y(x1, q(b || a) + sgn * 1.4), bow = -sgn * Math.min(1.6, .5 + (x1 - x0) / u * .1) * u * k, c = .28, xa = x0 + (x1 - x0) * c, xb = x1 - (x1 - x0) * c;
     ctx.beginPath(); ctx.moveTo(x0 * k, y0); ctx.bezierCurveTo(xa * k, y0 + bow, xb * k, y1 + bow, x1 * k, y1); ctx.bezierCurveTo(xb * k, y1 + bow * 1.28, xa * k, y0 + bow * 1.28, x0 * k, y0); ctx.fill();
   }
+  return true;
 }
