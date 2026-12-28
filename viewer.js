@@ -1,8 +1,9 @@
 // 악보 보기: 콘티의 모든 곡을 한 줄로 이어 붙여 옆으로 넘긴다.
 import { openPdf } from './pdf.js';
-import { h } from './dom.js';
+import { h, toast } from './dom.js';
 import { W, layers } from './marks.js';
 import { createEditor } from './editor.js';
+import { watchWinks } from './wink.js';
 
 // 아래 곡 단추에 쓸 짧은 제목: 괄호와 부제를 뺀다. 그래도 길면 CSS가 …로 줄인다. 전체 제목은 위쪽에 나온다.
 const short = t => t.replace(/\s*[([{（【].*?[)\]}）】]\s*/g, ' ').split(/\s+[-–—|/:]\s+|\s*[|/]\s*/)[0].trim() || t;
@@ -25,12 +26,13 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
   const mine = structuredClone(edit && items[0].marks.at(-1) || {});
   const listsOf = s => edit ? [...items[s.i].marks.slice(0, -1).map(m => m?.[s.p]), mine[s.p]] : (items[s.i].marks || []).map(m => m?.[s.p]);
   const NAMES = { sticker: '스티커추가', draw: '그리기' };
-  const tools = edit && h('div', { class: 'tools' }, edit.tools.map(t => h('button', { id: 'tool-' + t, onclick: () => begin(t) }, NAMES[t])), fit);
+  const winkButton = slides.length > 1 && !edit?.begin && h('button', { id: 'wink', 'aria-pressed': 'false', onclick: () => winkOff ? winkOff() : winkOn() }, '윙크넘기기');
+  const tools = h('div', { class: 'tools' }, (edit?.tools || []).map(t => h('button', { id: 'tool-' + t, onclick: () => begin(t) }, NAMES[t])), winkButton, fit);
   const editBar = h('div', { class: 'bar t edit' });
   const chips = items.map((it, i) => h('button', { title: it.title, 'aria-label': `${i + 1}번 ${it.title}`, onclick: () => jump(slides.findIndex(s => s.i === i)) }, `${i + 1}. ${short(it.title)}`));
   const pages = h('div', { class: 'pages', tabindex: '0', 'aria-label': '악보' }, slides.map(s => h('section', { class: 'pg' }, s.el, items[s.i].form && h('p', { class: 'form' }, items[s.i].form))));
   root.replaceChildren(...[
-    h('div', { class: 'bar t' }, h('button', { id: 'viewer-close', onclick: onExit }, '닫기'), h('div', { class: 'name' }, title, sub), tools || fit),
+    h('div', { class: 'bar t' }, h('button', { id: 'viewer-close', onclick: onExit }, '닫기'), h('div', { class: 'name' }, title, sub), tools),
     edit && editBar,
     pages,
     items.length > 1 && h('div', { class: 'bar b' }, chips)].filter(Boolean));
@@ -99,6 +101,36 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
     pages.scrollLeft = cur * step();
     show();
   }
+  /* 윙크로 넘기기: 단추를 눌러 켠 동안에만 카메라를 쓴다 */
+  const swapKey = 'conti-wink-swap';
+  let winkOff = null, swapped = false, flash;
+  try { swapped = localStorage[swapKey] === '1'; } catch { /* 저장 불가 */ }
+  const winkText = h('span', { role: 'status' }), video = h('video', { muted: true, playsinline: true, 'aria-hidden': 'true' });
+  video.muted = true;
+  const guide = () => `${swapped ? '왼쪽' : '오른쪽'} 눈 윙크 = 다음`;
+  const swap = h('button', { onclick() { swapped = !swapped; try { localStorage[swapKey] = swapped ? '1' : ''; } catch { /* 저장 불가 */ } winkText.textContent = guide(); } }, '눈 바꾸기');
+  const winkBox = h('div', { class: 'wink' }, video, winkText, swap);
+  function winkOn() {
+    winkButton.setAttribute('aria-pressed', 'true');
+    root.append(winkBox);
+    winkOff = watchWinks({ video,
+      onState(s) { clearTimeout(flash); winkBox.dataset.state = s; winkText.textContent = { loading: '얼굴 인식을 준비하는 중이에요.', noface: '얼굴이 안 보여요.', face: guide() }[s]; },
+      onWink(eye) {
+        if (editor?.mode) return;
+        const next = (eye === 'right') !== swapped;
+        jump(cur + (next ? per() : -per()));
+        winkText.textContent = next ? '다음 ▶' : '◀ 이전';
+        clearTimeout(flash);
+        flash = setTimeout(() => { winkText.textContent = guide(); }, 900);
+      },
+      onStop(why) {
+        clearTimeout(flash);
+        winkOff = null;
+        winkButton.setAttribute('aria-pressed', 'false');
+        winkBox.remove();
+        if (why && !cancel.signal.aborted) toast(why);
+      } });
+  }
   const editor = edit && createEditor({
     pages, bar: editBar, marks: mine, save: edit.save,
     note: edit.note,
@@ -153,6 +185,7 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
     if (editor?.mode) editor.flush(); // 뒤로 가기로 나가도 그린 것은 저장한다
     document.removeEventListener('visibilitychange', hide);
     cancel.abort();
+    winkOff?.();
     ro.disconnect();
     removeEventListener('keydown', key);
     document.removeEventListener('visibilitychange', awake);

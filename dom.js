@@ -10,3 +10,12 @@ export function h(tag, props = {}, ...kids) {
   el.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
   return el;
 }
+
+let toastTimer;
+export function toast(msg) {
+  const box = document.getElementById('toast');
+  box.textContent = msg;
+  box.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => box.classList.remove('on'), 4000);
+}

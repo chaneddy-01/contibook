@@ -1,4 +1,4 @@
-import { h } from './dom.js';
+import { h, toast } from './dom.js';
 import { merge, checkSize } from './marks.js';
 import { openStore, newId, NeedLogin } from './store.js';
 import { isImage, imagesToPdf } from './image.js';
@@ -42,13 +42,6 @@ const fixedSongs = () => data.songs.filter(s => s.fixed).sort((a, b) => a.fixed 
 const playlist = set => [...set.items.filter(i => !isFixed(i)), ...fixedSongs().map(s => ({ id: s.id, song: s.id, key: set.items.find(i => i.song === s.id)?.key || '', form: set.forms?.[s.id] || '', marks: set.marks?.[s.id], fixed: true }))]; // 고정곡의 송폼과 그림은 콘티의 forms, marks에 따로 둔다
 const setsOn = d => data.sets.filter(s => s.date === d).sort((a, b) => a.created - b.created);
 
-let toastTimer;
-function toast(msg) {
-  $('toast').textContent = msg;
-  $('toast').classList.add('on');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.remove('on'), 4000);
-}
 async function run(fn) { // 저장이 안 되면 반드시 알린다
   try { await fn(); return true; } catch (e) {
     if (e instanceof NeedLogin) login(); else toast(e.message || '저장하지 못했어요.');
