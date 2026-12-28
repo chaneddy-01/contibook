@@ -231,14 +231,27 @@ function songFields(s, n = '') {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'f-fixed' + n, name: 'fixed' + n, checked: !!s.fixed }), '고정곡 (이 부서의 모든 콘티 맨 뒤에 넣기)'),
   ];
 }
+// 자주 쓰는 제목은 체크만 하면 되고, 아무것도 체크하지 않으면 직접 적는 칸이 나온다
+const TITLES = ['주일예배', '금요예배'];
+function titleField(value) {
+  const own = field('직접 입력', 'title', TITLES.includes(value) ? '' : value, { required: true, maxlength: '100', placeholder: '예: 수요예배, 수련회' });
+  const boxes = TITLES.map((t, n) => h('input', { type: 'checkbox', id: 'f-preset' + n, name: 'preset', value: t, checked: t === value, onchange(e) {
+    for (const b of boxes) if (b !== e.target) b.checked = false; // 하나만
+    sync();
+    if (!e.target.checked) own.querySelector('input').focus();
+  } }));
+  const sync = () => { own.hidden = own.querySelector('input').disabled = boxes.some(b => b.checked); };
+  sync();
+  return h('div', { class: 'titles', role: 'group', 'aria-label': '제목' }, h('div', { class: 'two-col' }, boxes.map((b, n) => h('label', { class: 'check' }, b, TITLES[n]))), own);
+}
 function setForm(set) {
   form(set ? '콘티 고치기' : '새 콘티', [
-    field('제목', 'title', set?.title || (parse(day).getDay() === 0 ? '주일예배' : ''), { required: true, maxlength: '100', placeholder: '예: 주일예배, 수요예배' }),
+    titleField(set ? set.title : { 0: '주일예배', 5: '금요예배' }[parse(day).getDay()] || ''),
     field('날짜', 'date', set?.date || day, { type: 'date', required: true }),
     field('메모', 'note', set?.note, { tag: 'textarea', rows: '3', maxlength: '2000' }),
     deptField(set || { dept }),
   ], async f => {
-    const v = { title: f.title.trim() || '콘티', date: f.date, note: f.note.trim(), dept: f.dept };
+    const v = { title: f.preset || f.title.trim() || '콘티', date: f.date, note: f.note.trim(), dept: f.dept };
     if (set) await store.change('sets', set.id, d => Object.assign(d, edited(set, v)));
     else {
       const id = newId();
