@@ -6,7 +6,7 @@ const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toStrin
 
 // marks: 고칠 수 있는 표시 { 쪽: [...] }, redraw(쪽, 고른 스티커 id), pageAt(이벤트) → { p, leaf, sheet }
 export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, save, onDone, note }) {
-  let mode = null, tool = 'p', color = 'r', sel = null, before = null, undo = [], live = null, pan = false, pen = false, zoomed = false;
+  let mode = null, tool = 'p', color = 'r', sel = null, before = null, undo = [], live = null, pan = null, pinch = null, pen = false;
   const down = new Map();
 
   const set = (p, list) => { marks[p] = list; redraw(p, sel?.id); };
@@ -38,7 +38,7 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
   }, onkeydown(e) { if (e.key === 'Enter' && !e.isComposing) text.blur(); } });
   const erase = btn('지우기', () => { if (!find()) return; keep(sel.p); const { p, id } = sel; sel = null; set(p, marks[p].filter(m => m.id !== id)); select(null); });
   const back = btn('되돌리기', () => { const [p, list] = undo.pop(); typed = null; sel = null; set(p, list); select(null); });
-  const size = btn('확대', () => { zoomed = !zoomed; zoom(zoomed); sync(); });
+  const size = btn('확대', () => { zoom.set(zoom.now() > 1 ? 1 : 2.2); sync(); });
   const prev = btn('◀', () => { select(null); turn(-1); }, { 'aria-label': '이전 쪽' }), next = btn('▶', () => { select(null); turn(1); }, { 'aria-label': '다음 쪽' });
   const done = btn('완료', () => finish(), { class: 'done', id: 'edit-done' });
   // 인터넷이 끊겨 저장이 안 될 때만 나온다
@@ -50,8 +50,9 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
     back.disabled = !undo.length;
     erase.disabled = text.disabled = !find();
     text.placeholder = find() ? '글씨 (안 적어도 돼요)' : '먼저 악보를 누르세요';
+    const zoomed = zoom.now() > 1;
     size.textContent = zoomed ? '축소' : '확대';
-    hint.textContent = (note ? `${note} 보여요. ` : '') + (zoomed ? '두 손가락으로 밀면 악보가 움직여요.' : mode === 'sticker' ? '악보를 누르면 스티커가 붙어요. 붙인 스티커는 끌어서 옮겨요.' : tool === 'e' ? '지울 선을 문지르세요.' : '악보에 바로 그리세요. 작으면 확대를 누르세요.');
+    hint.textContent = (note ? `${note} 보여요. ` : '') + (mode === 'sticker' ? '두 손가락을 벌리면 스티커나 악보가 커져요.' : zoomed ? '두 손가락으로 밀면 악보가 움직여요.' : tool === 'e' ? '지울 선을 문지르세요.' : '악보에 바로 그리세요. 두 손가락을 벌리면 악보가 커져요.');
   }
   function start(m) {
     before ??= structuredClone(marks);
@@ -63,7 +64,7 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
   }
   function stop() {
     mode = null; before = null; undo = [];
-    if (zoomed) { zoomed = false; zoom(false); }
+    if (zoom.now() > 1) zoom.set(1);
     select(null);
   }
   // 저장에 성공해야 편집을 끝낸다. 실패하면 그린 것을 화면에 그대로 둔다.
@@ -91,6 +92,22 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
     if (live?.kept) { const [p, list] = undo.pop(); if (live.t === 's') sel = null; set(p, list); select(null); } else if (live?.id) redraw(live.p, sel?.id);
     live = null;
   }
+  // 두 손가락을 스티커 위에서 벌리면 스티커가, 다른 곳에서 벌리면 악보가 커진다. 골라 둔 스티커는 조금 벗어나도 알아본다.
+  const two = () => { const [a, b] = [...down.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, gap: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])) }; };
+  function startPinch(s, chosen) {
+    const t = two();
+    if (mode === 'sticker') {
+      const [x, y] = at({ clientX: t.x, clientY: t.y }, s.leaf), px = W / s.leaf.getBoundingClientRect().width;
+      const over = m => Math.hypot(m.x - x, m.y - y) - 50 * (m.k || 1) - (m.id === chosen?.id ? 70 : 30) * px;
+      const near = (marks[s.p] || []).filter(m => m.t === 's' && over(m) < 0).sort((m, n) => over(m) - over(n))[0];
+      if (near) {
+        select({ p: s.p, id: near.id });
+        pinch = { gap: t.gap, k: near.k || 1, kept: false };
+        return;
+      }
+    }
+    pinch = { sheet: s, last: t, gap: t.gap, z: zoom.now(), zooming: false };
+  }
   function onDown(e) {
     if (!mode || (e.pointerType === 'mouse' && e.button)) return;
     const s = pageAt(e);
@@ -100,7 +117,17 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
     if (e.pointerType === 'pen') pen = true;
     down.set(e.pointerId, [e.clientX, e.clientY]);
     try { pages.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손가락 */ }
-    if (down.size > 1 || (pen && e.pointerType === 'touch')) { cancel(); pan = s.sheet; return; } // 펜을 쓰면 손바닥은 그리지 않는다
+    if (pinch) { // 한 손가락을 뗐다가 다시 댄 경우
+      if (down.size === 2) startPinch(s, sel);
+      return;
+    }
+    const chosen = live?.fresh ? live.before : sel;
+    if (down.size > 1 || (pen && e.pointerType === 'touch')) {
+      cancel();
+      pan = s.sheet; // 펜을 쓰면 손바닥은 그리지 않는다
+      if (down.size === 2) startPinch(s, chosen);
+      return;
+    }
     const pt = at(e, s.leaf);
     if (mode === 'sticker') {
       const id = e.target.closest?.('[data-id]')?.dataset.id, old = id && (marks[s.p] || []).find(m => m.id === id);
@@ -110,7 +137,7 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
         keep(s.p);
         const m = { id: newId(), t: 's', x: pt[0], y: pt[1], c: color, text: '' };
         marks[s.p] = [...(marks[s.p] || []), m];
-        live = { t: 's', p: s.p, leaf: s.leaf, id: m.id, off: [0, 0], from: pt, kept: true, fresh: true };
+        live = { t: 's', p: s.p, leaf: s.leaf, id: m.id, off: [0, 0], from: pt, kept: true, fresh: true, before: sel };
       }
       return select({ p: s.p, id: live.id });
     }
@@ -122,6 +149,21 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
   function onMove(e) {
     const last = down.get(e.pointerId);
     if (!last) return;
+    if (pinch) {
+      down.set(e.pointerId, [e.clientX, e.clientY]);
+      if (down.size !== 2) return;
+      const t = two();
+      if (pinch.sheet) { // 악보: 두 손가락을 따라 움직이고, 충분히 벌리거나 오므리면 크기도 바뀐다
+        if (!pinch.zooming && Math.abs(t.gap - pinch.gap) > 14) Object.assign(pinch, { zooming: true, gap: t.gap });
+        zoom.pinch(pinch.sheet, pinch.zooming ? pinch.z * t.gap / pinch.gap : pinch.z, pinch.last, t);
+        pinch.last = t;
+        return;
+      }
+      if (!find()) return;
+      const k = Math.round(Math.max(.5, Math.min(5, pinch.k * t.gap / pinch.gap)) * 100) / 100;
+      if (!pinch.kept) { if (Math.abs(k - pinch.k) < .04) return; keep(sel.p); pinch.kept = true; }
+      return change({ k });
+    }
     if (pan) {
       pan.scrollLeft -= (e.clientX - last[0]) / down.size; pan.scrollTop -= (e.clientY - last[1]) / down.size;
       return down.set(e.pointerId, [e.clientX, e.clientY]);
@@ -144,7 +186,8 @@ export function createEditor({ pages, bar, marks, redraw, pageAt, turn, zoom, sa
   }
   function onUp(e) {
     if (!down.delete(e.pointerId)) return;
-    if (!down.size) pan = false;
+    if (pinch?.zooming && down.size < 2) { zoom.set(zoom.now()); sync(); }
+    if (!down.size) pan = pinch = null;
     if (!live) return;
     if (e.type === 'pointercancel') return cancel();
     const l = live;

@@ -71,7 +71,7 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
       const page = await (await getDoc(song)).getPage(s.p);
       if (stale()) return;
       const box = page.getViewport({ scale: 1 }), w = step(), hh = pages.clientHeight;
-      const css = zoom > 1 ? w / box.width * zoom : wide ? w / box.width : Math.min(w / box.width, hh / box.height);
+      const css = zoom * (wide ? w / box.width : Math.min(w / box.width, hh / box.height));
       let k = css * Math.min(self.devicePixelRatio || 1, 3);
       k = Math.min(k, Math.sqrt(12e6 / (box.width * box.height))); // 아이폰 캔버스 한도
       const vp = page.getViewport({ scale: k });
@@ -80,7 +80,7 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
       const leaf = h('div', { class: 'leaf', style: `width:${Math.floor(box.width * css)}px;height:${Math.floor(box.height * css)}px` }, c, over.hi, over.top);
       s.task = page.render({ canvasContext: c.getContext('2d'), viewport: vp });
       await s.task.promise;
-      if (!stale()) { drop(s); s.leaf = leaf; s.over = over; over.fill(listsOf(s)); s.el.replaceChildren(leaf); }
+      if (!stale()) { drop(s); s.leaf = leaf; s.base = [box.width * css / zoom, box.height * css / zoom]; s.over = over; over.fill(listsOf(s)); s.el.replaceChildren(leaf); }
     } catch (e) {
       if (stale() || e?.name === 'RenderingCancelledException') return;
       s.size = '';
@@ -135,7 +135,20 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
     redraw: (p, sel, live) => { if (!p) return slides.forEach(x => x.over?.fill(listsOf(x))); const s = slides[p - 1]; if (s?.over && s.leaf.isConnected) s.over.fill([...listsOf(s), live && [live]], sel); },
     pageAt: e => { const s = slides.find(x => x.leaf?.isConnected && x.leaf.contains(e.target)); return s && { p: s.p, leaf: s.leaf, sheet: s.el }; },
     turn: Object.assign(d => jump(cur + d * per()), { many: slides.length > 1 }),
-    zoom: on => { zoom = on ? 2.2 : 1; layout(); },
+    zoom: {
+      now: () => zoom,
+      set(z) { zoom = z < 1.05 ? 1 : z; layout(); },
+      pinch(at, z, from, to) { // 손가락 사이에 있던 자리가 손가락을 따라오게 한다. 선명하게 다시 그리는 것은 손을 뗀 뒤에
+        const s = slides[at.p - 1], r = s.leaf.getBoundingClientRect(), fx = (from.x - r.left) / r.width, fy = (from.y - r.top) / r.height;
+        zoom = Math.max(1, Math.min(5, z));
+        root.classList.toggle('zoomed', zoom > 1);
+        s.leaf.style.width = `${Math.floor(s.base[0] * zoom)}px`;
+        s.leaf.style.height = `${Math.floor(s.base[1] * zoom)}px`;
+        const n = s.leaf.getBoundingClientRect();
+        s.el.scrollLeft += n.left + fx * n.width - to.x;
+        s.el.scrollTop += n.top + fy * n.height - to.y;
+      },
+    },
     onDone: () => { root.classList.remove('editing'); layout(); if (edit.begin) onExit(); },
   });
   function begin(tool) { root.classList.add('editing'); root.classList.remove('full'); editor.start(tool); layout(); }

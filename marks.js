@@ -1,7 +1,7 @@
 // 악보 위의 스티커와 그림. 원본 파일은 바꾸지 않고, 곡이나 콘티에 { 쪽번호: [표시, ...] }로 저장한다.
 // 좌표는 쪽의 너비를 2000으로 본 값이라 화면 크기가 달라도 같은 자리에 놓인다.
 //  펜 { id, t: 'p', d }, 형광펜 { id, t: 'h', d } — d는 "M10 20l3 4 5 6" 모양(첫 점과 그다음부터의 차이)
-//  스티커 { id, t: 's', x, y, c, text }
+//  스티커 { id, t: 's', x, y, c, text, k } — k는 크기(없으면 1)
 export const W = 2000;
 export const COLORS = { r: ['빨강', '#e02f3a', '#fff'], y: ['노랑', '#ffd84a', '#1d1216'], b: ['파랑', '#2272dd', '#fff'], g: ['초록', '#1f8a4c', '#fff'] };
 const MAX = 45_000; // 서버는 문서 하나에 60KB까지 받는다
@@ -56,7 +56,7 @@ const el = (tag, props, ...kids) => {
 function draw(m, selected) {
   if (m.t !== 's') return el('path', { class: m.t === 'h' ? 'hi' : 'pen', d: m.d });
   const [, fill, ink] = COLORS[m.c] || COLORS.r, label = m.text || '', inside = [...label].length <= 2, left = m.x > W * .7;
-  const g = el('g', { class: 'sticker' + (selected ? ' sel' : ''), 'data-id': m.id, transform: `translate(${Number(m.x)} ${Number(m.y)})` },
+  const g = el('g', { class: 'sticker' + (selected ? ' sel' : ''), 'data-id': m.id, transform: `translate(${Number(m.x)} ${Number(m.y)}) scale(${Number(m.k) || 1})` },
     el('circle', { r: 80, fill: 'transparent' }), el('circle', { class: 'dot', r: inside && label ? 46 : 34, fill }));
   if (label) {
     const t = inside ? el('text', { class: 'in', 'text-anchor': 'middle', y: 18, fill: ink }) : el('text', { fill: '#1d1216', x: left ? -50 : 50, y: 21, 'text-anchor': left ? 'end' : 'start' });
