@@ -38,7 +38,7 @@ const about = s => [!s.dept && '부서 미정', s.fixed && '고정곡', MOODS[s.
 // 고정곡은 콘티에 저장하지 않고 볼 때 붙이므로, 고정을 켜고 끄면 모든 콘티에 바로 반영된다.
 const isFixed = i => data.songs.some(s => s.id === i.song && s.fixed); // 다른 부서의 고정곡은 보통 곡이다
 const fixedSongs = () => data.songs.filter(s => s.fixed).sort((a, b) => a.fixed - b.fixed);
-const playlist = set => [...set.items.filter(i => !isFixed(i)), ...fixedSongs().map(s => ({ id: s.id, song: s.id, key: set.items.find(i => i.song === s.id)?.key || '', fixed: true }))];
+const playlist = set => [...set.items.filter(i => !isFixed(i)), ...fixedSongs().map(s => ({ id: s.id, song: s.id, key: set.items.find(i => i.song === s.id)?.key || '', form: set.forms?.[s.id] || '', fixed: true }))]; // 고정곡의 송폼은 forms에 따로 둔다
 const setsOn = d => data.sets.filter(s => s.date === d).sort((a, b) => a.created - b.created);
 
 let toastTimer;
@@ -109,9 +109,15 @@ function setCard(set) {
     const from = d.items.findIndex(i => i.id === id);
     if (from >= 0) d.items.splice(Math.max(0, to), 0, d.items.splice(from, 1)[0]);
   });
+  const formInput = (it, name) => h('input', { class: 'f', id: 'form-' + it.id, 'aria-label': `${name} 송폼`, placeholder: '송폼 (예: Intro - V1 - C - V2 - C)', maxlength: '300', autocomplete: 'off', value: it.form || '',
+    onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); },
+    onchange: e => { const v = e.target.value.trim(); change(d => {
+      if (it.fixed) d.forms = { ...d.forms, [it.song]: v };
+      else { const x = d.items.find(i => i.id === it.id); if (x) x.form = v; }
+    }); } });
   items.forEach((it, n) => {
     const song = songOf(it.song), name = song?.title || '지워진 악보', key = it.key || song?.key;
-    if (edit && it.fixed) return list.append(h('li', { class: 'row' }, h('span', { class: 'ic' }), h('span', { class: 't' }, name), h('span', { class: 'dim' }, '고정곡 · 항상 맨 뒤')));
+    if (edit && it.fixed) return list.append(h('li', { class: 'row' }, h('span', { class: 'ic' }), h('span', { class: 't' }, name), h('span', { class: 'dim' }, '고정곡 · 항상 맨 뒤'), formInput(it, name)));
     list.append(edit
       ? h('li', { class: 'row', 'data-id': it.id },
         h('button', { class: 'ic grip', 'aria-label': `${name} 끌어서 옮기기`, onpointerdown: e => drag(e, list, shift) }, '≡'),
@@ -120,9 +126,9 @@ function setCard(set) {
           onchange: e => { const v = e.target.value.trim(); change(d => { const x = d.items.find(i => i.id === it.id); if (x) x.key = v; }); } }),
         h('button', { class: 'ic', 'aria-label': `${name} 위로`, disabled: n === 0, onclick: () => shift(it.id, n - 1) }, '▲'),
         h('button', { class: 'ic', 'aria-label': `${name} 아래로`, disabled: n === own - 1, onclick: () => shift(it.id, n + 1) }, '▼'),
-        h('button', { class: 'ic', 'aria-label': `${name} 빼기`, onclick: () => change(d => { d.items = d.items.filter(i => i.id !== it.id); }) }, '✕'))
+        h('button', { class: 'ic', 'aria-label': `${name} 빼기`, onclick: () => change(d => { d.items = d.items.filter(i => i.id !== it.id); }) }, '✕'), formInput(it, name))
       : h('li', { class: 'row' }, h('button', { class: 'go', onclick: () => play(set.id, n) },
-        h('span', { class: 'n' }, n + 1), h('span', { class: 't' }, h('b', {}, name), song && about(song) && h('span', { class: 'dim' }, about(song))), key && h('span', { class: 'key' }, key))));
+        h('span', { class: 'n' }, n + 1), h('span', { class: 't' }, h('b', {}, name), song && about(song) && h('span', { class: 'dim' }, about(song)), it.form && h('span', { class: 'song-form' }, it.form)), key && h('span', { class: 'key' }, key))));
   });
   return h('article', { class: 'set' },
     h('div', { class: 'head' }, h('h3', {}, set.title), !set.dept && h('span', { class: 'dim' }, '부서 미정'),
@@ -385,7 +391,7 @@ function route() {
   const items = set ? playlist(set) : [];
   if (items.length) {
     day = set.date; month = day.slice(0, 7); tab = 'cal'; render();
-    openViewer({ getFile: store.getFile, start: startAt, onExit: exit('day-' + set.date), items: items.map(i => { const s = songOf(i.song); return { title: s?.title || '지워진 악보', key: i.key || s?.key, song: s }; }) });
+    openViewer({ getFile: store.getFile, start: startAt, onExit: exit('day-' + set.date), items: items.map(i => { const s = songOf(i.song); return { title: s?.title || '지워진 악보', key: i.key || s?.key, form: i.form, song: s }; }) });
   } else if (song) {
     tab = 'songs'; render();
     openViewer({ getFile: store.getFile, onExit: exit('songs'), items: [{ title: song.title, key: song.key, song }] });

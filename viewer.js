@@ -5,7 +5,7 @@ import { h } from './dom.js';
 let close = null;
 export const closeViewer = () => close?.();
 
-// items: [{title, key, song}] — song이 없으면 지워진 악보
+// items: [{title, key, form, song}] — song이 없으면 지워진 악보
 export function openViewer({ items, start = 0, getFile, onExit }) {
   closeViewer();
   const root = document.getElementById('viewer'), docs = new Map(), cancel = new AbortController();
@@ -13,11 +13,11 @@ export function openViewer({ items, start = 0, getFile, onExit }) {
   let wide = false, cur = 0, resizing = false, lock;
   try { wide = localStorage[wideKey] === '1'; } catch { /* 저장 불가 */ }
 
-  const slides = items.flatMap((it, i) => Array.from({ length: it.song?.pages || 1 }, (_, p) => ({ i, p: p + 1, el: h('section', { class: 'pg' }) })));
+  const slides = items.flatMap((it, i) => Array.from({ length: it.song?.pages || 1 }, (_, p) => ({ i, p: p + 1, el: h('div', { class: 'sheet' }) })));
   const title = h('b'), sub = h('span');
   const fit = h('button', { onclick() { wide = !wide; try { localStorage[wideKey] = wide ? '1' : ''; } catch { /* 저장 불가 */ } layout(); } });
   const chips = items.map((it, i) => h('button', { onclick: () => jump(slides.findIndex(s => s.i === i)) }, `${i + 1}. ${it.title}`));
-  const pages = h('div', { class: 'pages', tabindex: '0', 'aria-label': '악보' }, slides.map(s => s.el));
+  const pages = h('div', { class: 'pages', tabindex: '0', 'aria-label': '악보' }, slides.map(s => h('section', { class: 'pg' }, s.el, items[s.i].form && h('p', { class: 'form' }, items[s.i].form))));
   root.replaceChildren(...[
     h('div', { class: 'bar t' }, h('button', { id: 'viewer-close', onclick: onExit }, '닫기'), h('div', { class: 'name' }, title, sub), fit),
     pages,
