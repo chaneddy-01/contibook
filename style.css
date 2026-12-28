@@ -9,6 +9,7 @@ button,input,textarea{font:inherit;color:inherit}
 button{min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer}
 button:disabled{opacity:.4;cursor:default}
 button.main{background:var(--wine);border-color:var(--wine);color:var(--on);font-weight:600}
+button.mark{background:var(--mark);border-color:var(--mark);color:#1d1216;font-weight:600}
 button.plain{border-color:transparent;background:none;color:var(--link);font-weight:600;padding-inline:10px}
 :focus-visible{outline:3px solid var(--mark);outline-offset:2px;box-shadow:0 0 0 2px var(--ink)}
 input,textarea{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}

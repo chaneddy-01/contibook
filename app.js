@@ -133,7 +133,7 @@ function setCard(set) {
   return h('article', { class: 'set' },
     h('div', { class: 'head' }, h('h3', {}, set.title), !set.dept && h('span', { class: 'dim' }, '부서 미정'),
       edit && h('button', { class: 'plain', onclick: () => setForm(set) }, '제목·날짜'),
-      store.canWrite && h('button', { class: 'plain', onclick() { editing = edit ? null : set.id; render(); } }, edit ? '완료' : '편집')),
+      store.canWrite && h('button', { class: edit ? 'main' : 'mark', onclick() { editing = edit ? null : set.id; render(); } }, edit ? '완료' : '편집(송폼포함)')),
     set.note && h('p', { class: 'note' }, set.note),
     items.length > 0 && list,
     !own && h('p', { class: 'dim' }, '곡을 골라 순서대로 담아 보세요.'),
