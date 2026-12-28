@@ -17,6 +17,7 @@ h1,h2,h3,p{margin:0}h2{font-size:26px;line-height:1.2}h3{font-size:19px;line-hei
 
 #top{flex:none;display:flex;align-items:center;gap:20px;background:var(--wine);color:var(--on);padding:calc(env(safe-area-inset-top,0px) + 8px) max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));--claude-color:#fff}
 #top h1{font-size:21px;white-space:nowrap}
+#home{background:none;border:0;padding:0;color:inherit;font-weight:700}
 nav{display:flex;gap:4px}
 nav button{background:none;border:0;color:#fff;font-weight:600;border-radius:22px}
 nav button[aria-current]{background:#fff;color:var(--wine)}

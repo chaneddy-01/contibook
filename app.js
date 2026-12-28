@@ -377,7 +377,8 @@ function route() {
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => { tab = b.dataset.tab; view.scrollTop = 0; history.replaceState(null, '', '#' + (tab === 'songs' ? 'songs' : 'day-' + day)); render(); });
 
 /* ---------- 시작 ---------- */
-$('more').addEventListener('click', () => {
+for (const id of ['more', 'home']) $(id).addEventListener('click', () => {
+  if (!ready || !dept) return; // 로그인 전이거나 이미 고르는 화면
   show(h('div', { style: 'display:grid;gap:12px' }, h('h3', {}, '부서 바꾸기'), deptButtons(),
     h('div', { class: 'acts' }, store.canLogout && h('button', { id: 'logout', class: 'plain left', onclick: askLogout }, '로그아웃'), cancelBtn('닫기'))));
 });
