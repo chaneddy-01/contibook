@@ -2,6 +2,9 @@
 import { openPdf } from './pdf.js';
 import { h } from './dom.js';
 
+// 아래 곡 단추에 쓸 짧은 제목: 괄호와 부제를 뺀다. 그래도 길면 CSS가 …로 줄인다. 전체 제목은 위쪽에 나온다.
+const short = t => t.replace(/\s*[([{（【].*?[)\]}）】]\s*/g, ' ').split(/\s+[-–—|/:]\s+|\s*[|/]\s*/)[0].trim() || t;
+
 let close = null;
 export const closeViewer = () => close?.();
 
@@ -16,7 +19,7 @@ export function openViewer({ items, start = 0, getFile, onExit }) {
   const slides = items.flatMap((it, i) => Array.from({ length: it.song?.pages || 1 }, (_, p) => ({ i, p: p + 1, el: h('div', { class: 'sheet' }) })));
   const title = h('b'), sub = h('span');
   const fit = h('button', { onclick() { wide = !wide; try { localStorage[wideKey] = wide ? '1' : ''; } catch { /* 저장 불가 */ } layout(); } });
-  const chips = items.map((it, i) => h('button', { onclick: () => jump(slides.findIndex(s => s.i === i)) }, `${i + 1}. ${it.title}`));
+  const chips = items.map((it, i) => h('button', { title: it.title, 'aria-label': `${i + 1}번 ${it.title}`, onclick: () => jump(slides.findIndex(s => s.i === i)) }, `${i + 1}. ${short(it.title)}`));
   const pages = h('div', { class: 'pages', tabindex: '0', 'aria-label': '악보' }, slides.map(s => h('section', { class: 'pg' }, s.el, items[s.i].form && h('p', { class: 'form' }, items[s.i].form))));
   root.replaceChildren(...[
     h('div', { class: 'bar t' }, h('button', { id: 'viewer-close', onclick: onExit }, '닫기'), h('div', { class: 'name' }, title, sub), fit),
@@ -75,9 +78,10 @@ export function openViewer({ items, start = 0, getFile, onExit }) {
     const s = slides[cur], it = items[s.i];
     title.textContent = it.title;
     sub.textContent = [it.key, items.length > 1 && `${s.i + 1}/${items.length}곡`, `${s.p}/${it.song?.pages || 1}쪽`].filter(Boolean).join(' · ');
+    // 지금 곡 단추를 왼쪽에 붙여 다음 곡들이 보이게 한다
     chips.forEach((c, i) => {
       if (i !== s.i) return c.removeAttribute('aria-current');
-      if (!c.hasAttribute('aria-current')) { c.setAttribute('aria-current', 'true'); const b = c.parentNode; if (b) b.scrollLeft = c.offsetLeft - b.clientWidth / 2 + c.offsetWidth / 2; }
+      if (!c.hasAttribute('aria-current')) { c.setAttribute('aria-current', 'true'); const b = c.parentNode; if (b) b.scrollLeft = c.offsetLeft - 48; }
     });
   }
   function jump(x) {

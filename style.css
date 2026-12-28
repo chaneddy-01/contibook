@@ -84,6 +84,7 @@ fieldset .dim{overflow-wrap:anywhere}
 #viewer .bar{flex:none;display:flex;align-items:center;gap:8px;background:var(--wine);color:#fff;padding:6px max(10px,env(safe-area-inset-right,0px)) 6px max(10px,env(safe-area-inset-left,0px))}
 #viewer .bar.t{padding-top:calc(env(safe-area-inset-top,0px) + 6px)}#viewer .bar.b{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 6px);overflow-x:auto}
 #viewer .bar button{flex:none;background:none;border-color:#fff6;color:#fff}
+#viewer .bar.b{gap:6px}#viewer .bar.b button{max-width:7.6em;padding-inline:10px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #viewer .bar button[aria-current]{background:#fff;color:var(--wine);font-weight:600}
 #viewer .name{flex:1;line-height:1.25}#viewer .name b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#viewer .name span{font-size:14px}
 #viewer.full .bar{display:none}
