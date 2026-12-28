@@ -27,12 +27,20 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
   const listsOf = s => edit ? [...items[s.i].marks.slice(0, -1).map(m => m?.[s.p]), mine[s.p]] : (items[s.i].marks || []).map(m => m?.[s.p]);
   const NAMES = { sticker: '스티커추가', draw: '그리기' };
   const winkButton = slides.length > 1 && !edit?.begin && h('button', { id: 'wink', 'aria-pressed': 'false', onclick: () => winkOff ? winkOff() : winkOn() }, '윙크넘기기');
+  const swapKey = 'conti-wink-swap';
+  let winkOff = null, swapped = false;
+  try { swapped = localStorage[swapKey] === '1'; } catch { /* 저장 불가 */ }
+  const swap = h('button', { id: 'wink-swap', hidden: true, onclick() { // 한쪽 윙크만 되는 사람을 위해 방향을 바꾼다
+    swapped = !swapped;
+    try { localStorage[swapKey] = swapped ? '1' : ''; } catch { /* 저장 불가 */ }
+    toast(`이제 ${swapped ? '왼쪽' : '오른쪽'} 눈 윙크가 다음이에요.`);
+  } }, '눈 바꾸기');
   const tools = h('div', { class: 'tools' }, (edit?.tools || []).map(t => h('button', { id: 'tool-' + t, onclick: () => begin(t) }, NAMES[t])), winkButton, fit);
   const editBar = h('div', { class: 'bar t edit' });
   const chips = items.map((it, i) => h('button', { title: it.title, 'aria-label': `${i + 1}번 ${it.title}`, onclick: () => jump(slides.findIndex(s => s.i === i)) }, `${i + 1}. ${short(it.title)}`));
   const pages = h('div', { class: 'pages', tabindex: '0', 'aria-label': '악보' }, slides.map(s => h('section', { class: 'pg' }, s.el, items[s.i].form && h('p', { class: 'form' }, items[s.i].form))));
   root.replaceChildren(...[
-    h('div', { class: 'bar t' }, h('button', { id: 'viewer-close', onclick: onExit }, '닫기'), h('div', { class: 'name' }, title, sub), tools),
+    h('div', { class: 'bar t' }, h('button', { id: 'viewer-close', onclick: onExit }, '닫기'), h('div', { class: 'name' }, title, sub), swap, tools),
     edit && editBar,
     pages,
     items.length > 1 && h('div', { class: 'bar b' }, chips)].filter(Boolean));
@@ -102,32 +110,22 @@ export function openViewer({ items, start = 0, getFile, onExit, edit }) {
     show();
   }
   /* 윙크로 넘기기: 단추를 눌러 켠 동안에만 카메라를 쓴다 */
-  const swapKey = 'conti-wink-swap';
-  let winkOff = null, swapped = false, flash;
-  try { swapped = localStorage[swapKey] === '1'; } catch { /* 저장 불가 */ }
-  const winkText = h('span', { role: 'status' }), video = h('video', { muted: true, playsinline: true, 'aria-hidden': 'true' });
+  // 영상은 화면에 보이지 않지만, 아이폰에서는 화면 안에 있어야 멈추지 않는다
+  const video = h('video', { class: 'eye', muted: true, playsinline: true, 'aria-hidden': 'true' });
   video.muted = true;
-  const guide = () => `${swapped ? '왼쪽' : '오른쪽'} 눈 윙크 = 다음`;
-  const swap = h('button', { onclick() { swapped = !swapped; try { localStorage[swapKey] = swapped ? '1' : ''; } catch { /* 저장 불가 */ } winkText.textContent = guide(); } }, '눈 바꾸기');
-  const winkBox = h('div', { class: 'wink' }, video, winkText, swap);
   function winkOn() {
     winkButton.setAttribute('aria-pressed', 'true');
-    root.append(winkBox);
+    swap.hidden = false;
+    root.append(video);
     winkOff = watchWinks({ video,
-      onState(s) { clearTimeout(flash); winkBox.dataset.state = s; winkText.textContent = { loading: '얼굴 인식을 준비하는 중이에요.', noface: '얼굴이 안 보여요.', face: guide() }[s]; },
-      onWink(eye) {
-        if (editor?.mode) return;
-        const next = (eye === 'right') !== swapped;
-        jump(cur + (next ? per() : -per()));
-        winkText.textContent = next ? '다음 ▶' : '◀ 이전';
-        clearTimeout(flash);
-        flash = setTimeout(() => { winkText.textContent = guide(); }, 900);
-      },
+      onState(s) { winkButton.dataset.state = s; winkButton.textContent = s === 'loading' ? '준비 중…' : '윙크넘기기'; },
+      onWink(eye) { if (!editor?.mode) jump(cur + ((eye === 'right') !== swapped ? per() : -per())); },
       onStop(why) {
-        clearTimeout(flash);
         winkOff = null;
         winkButton.setAttribute('aria-pressed', 'false');
-        winkBox.remove();
+        winkButton.textContent = '윙크넘기기';
+        swap.hidden = true;
+        video.remove();
         if (why && !cancel.signal.aborted) toast(why);
       } });
   }

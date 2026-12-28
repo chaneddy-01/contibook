@@ -115,8 +115,6 @@ fieldset .dim{overflow-wrap:anywhere}
 .full .form{top:calc(env(safe-area-inset-top,0px) + 6px)}
 @media(max-width:420px){#top{gap:8px}nav button{padding-inline:12px}}
 
-/* 윙크로 넘기기: 켜져 있는 동안 카메라가 쓰이는 것이 늘 보이게 한다 */
-.wink{position:absolute;z-index:3;left:50%;translate:-50% 0;bottom:calc(env(safe-area-inset-bottom,0px) + 70px);display:flex;align-items:center;gap:10px;max-width:calc(100% - 20px);padding:6px 14px 6px 6px;border-radius:99px;background:#1d1216e6;color:#fff;font-size:15px;white-space:nowrap}
-.wink video{width:44px;height:44px;border-radius:50%;object-fit:cover;scale:-1 1;background:#555;border:3px solid #999}.wink[data-state=face] video{border-color:#5fd38a}.wink[data-state=noface] video{border-color:var(--mark)}
-#viewer .wink button{background:none;border-color:#fff6;color:#fff;padding-inline:12px}#viewer .bar button#wink[aria-pressed=true]{background:var(--mark);border-color:var(--mark);color:#1d1216;font-weight:600}
-.full .wink{bottom:calc(env(safe-area-inset-bottom,0px) + 10px);opacity:.75}#viewer.full .wink button,.editing .wink{display:none}
+/* 윙크넘기기: 노란 단추는 얼굴이 보이는 중, 노란 테두리는 얼굴을 찾는 중 */
+.eye{position:absolute;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+#viewer .bar button#wink[aria-pressed=true]{border-color:var(--mark);color:var(--mark);font-weight:600}#viewer .bar button#wink[aria-pressed=true][data-state=face]{background:var(--mark);color:#1d1216}
