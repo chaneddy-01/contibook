@@ -1,4 +1,5 @@
 import { h } from './dom.js';
+import { merge, checkSize } from './marks.js';
 import { openStore, newId, NeedLogin } from './store.js';
 import { isImage, imagesToPdf } from './image.js';
 import { DEPTS } from './depts.js';
@@ -38,7 +39,7 @@ const about = s => [!s.dept && '부서 미정', s.fixed && '고정곡', MOODS[s.
 // 고정곡은 콘티에 저장하지 않고 볼 때 붙이므로, 고정을 켜고 끄면 모든 콘티에 바로 반영된다.
 const isFixed = i => data.songs.some(s => s.id === i.song && s.fixed); // 다른 부서의 고정곡은 보통 곡이다
 const fixedSongs = () => data.songs.filter(s => s.fixed).sort((a, b) => a.fixed - b.fixed);
-const playlist = set => [...set.items.filter(i => !isFixed(i)), ...fixedSongs().map(s => ({ id: s.id, song: s.id, key: set.items.find(i => i.song === s.id)?.key || '', form: set.forms?.[s.id] || '', fixed: true }))]; // 고정곡의 송폼은 forms에 따로 둔다
+const playlist = set => [...set.items.filter(i => !isFixed(i)), ...fixedSongs().map(s => ({ id: s.id, song: s.id, key: set.items.find(i => i.song === s.id)?.key || '', form: set.forms?.[s.id] || '', marks: set.marks?.[s.id], fixed: true }))]; // 고정곡의 송폼과 그림은 콘티의 forms, marks에 따로 둔다
 const setsOn = d => data.sets.filter(s => s.date === d).sort((a, b) => a.created - b.created);
 
 let toastTimer;
@@ -115,15 +116,17 @@ function setCard(set) {
       if (it.fixed) d.forms = { ...d.forms, [it.song]: v };
       else { const x = d.items.find(i => i.id === it.id); if (x) x.form = v; }
     }); } });
+  const drawButton = (it, name) => songOf(it.song) && h('button', { class: 'draw', 'aria-label': `${name} 그리기`, onclick: () => { location.hash = `draw-${set.id}-${it.id}`; } }, '그리기');
   items.forEach((it, n) => {
     const song = songOf(it.song), name = song?.title || '지워진 악보', key = it.key || song?.key;
-    if (edit && it.fixed) return list.append(h('li', { class: 'row' }, h('span', { class: 'ic' }), h('span', { class: 't' }, name), h('span', { class: 'dim' }, '고정곡 · 항상 맨 뒤'), formInput(it, name)));
+    if (edit && it.fixed) return list.append(h('li', { class: 'row' }, h('span', { class: 'ic' }), h('span', { class: 't' }, name), h('span', { class: 'dim' }, '고정곡 · 항상 맨 뒤'), drawButton(it, name), formInput(it, name)));
     list.append(edit
       ? h('li', { class: 'row', 'data-id': it.id },
         h('button', { class: 'ic grip', 'aria-label': `${name} 끌어서 옮기기`, onpointerdown: e => drag(e, list, shift) }, '≡'),
         h('span', { class: 't' }, name),
         h('input', { class: 'k', id: 'key-' + it.id, 'aria-label': `${name} 키`, placeholder: song?.key || '키', maxlength: '12', value: it.key || '',
           onchange: e => { const v = e.target.value.trim(); change(d => { const x = d.items.find(i => i.id === it.id); if (x) x.key = v; }); } }),
+        drawButton(it, name),
         h('button', { class: 'ic', 'aria-label': `${name} 위로`, disabled: n === 0, onclick: () => shift(it.id, n - 1) }, '▲'),
         h('button', { class: 'ic', 'aria-label': `${name} 아래로`, disabled: n === own - 1, onclick: () => shift(it.id, n + 1) }, '▼'),
         h('button', { class: 'ic', 'aria-label': `${name} 빼기`, onclick: () => change(d => { d.items = d.items.filter(i => i.id !== it.id); }) }, '✕'), formInput(it, name))
@@ -396,18 +399,32 @@ async function upload(songs) {
 /* ---------- 주소와 악보 보기 ---------- */
 function play(id, n) { startAt = n; location.hash = 'view-' + id; }
 function route() {
-  const [, kind, id] = /^#(view|song|day)-(.+)$/.exec(location.hash) || [];
-  const set = kind === 'view' && all.sets.find(s => s.id === id), song = kind === 'song' && songOf(id);
+  const [, kind, id, part] = /^#(view|song|day|draw)-([^-]+(?:-\d\d-\d\d)?)(?:-(.+))?$/.exec(location.hash) || [];
+  const set = ['view', 'draw'].includes(kind) && all.sets.find(s => s.id === id), song = kind === 'song' && songOf(id);
   const exit = to => () => { closeViewer(); location.replace('#' + to); };
   const linked = (set || song)?.dept; // 다른 부서의 콘티 주소를 받았으면 그 부서로 옮겨 연다
   if (linked && linked !== dept && deptName(linked)) setDept(linked);
   const items = set ? playlist(set) : [];
-  if (items.length) {
+  const drawOn = kind === 'draw' && items.find(i => i.id === part && songOf(i.song));
+  // 바뀐 표시만 최신 내용에 합쳐 저장한다
+  const saveMarks = (col, docId, pick) => ops => run(() => store.change(col, docId, d => { pick(d, now => merge(now, ops)); checkSize(d); }));
+  if (drawOn) { // 이 콘티에만 보이는 그림
+    const s = songOf(drawOn.song);
+    day = set.date; month = day.slice(0, 7); tab = 'cal'; editing = set.id; render();
+    openViewer({ getFile: store.getFile, onExit: exit('day-' + set.date), items: [{ title: s.title, key: drawOn.key || s.key, song: s, marks: [s.marks, drawOn.marks] }],
+      edit: { tools: ['draw'], begin: 'draw', note: '이 콘티에만', save: saveMarks('sets', set.id, (d, add) => {
+        if (drawOn.fixed) return void (d.marks = { ...d.marks, [s.id]: add(d.marks?.[s.id]) });
+        const it = d.items.find(i => i.id === drawOn.id);
+        if (!it) throw new Error('이 곡이 콘티에서 빠져서 저장할 수 없어요.');
+        it.marks = add(it.marks);
+      }) } });
+  } else if (items.length) {
     day = set.date; month = day.slice(0, 7); tab = 'cal'; render();
-    openViewer({ getFile: store.getFile, start: startAt, onExit: exit('day-' + set.date), items: items.map(i => { const s = songOf(i.song); return { title: s?.title || '지워진 악보', key: i.key || s?.key, form: i.form, song: s }; }) });
+    openViewer({ getFile: store.getFile, start: startAt, onExit: exit('day-' + set.date), items: items.map(i => { const s = songOf(i.song); return { title: s?.title || '지워진 악보', key: i.key || s?.key, form: i.form, song: s, marks: [s?.marks, i.marks] }; }) });
   } else if (song) {
     tab = 'songs'; render();
-    openViewer({ getFile: store.getFile, onExit: exit('songs'), items: [{ title: song.title, key: song.key, song }] });
+    openViewer({ getFile: store.getFile, onExit: exit('songs'), items: [{ title: song.title, key: song.key, song, marks: [song.marks] }],
+      edit: store.canWrite && { tools: ['sticker', 'draw'], save: saveMarks('songs', song.id, (d, add) => { d.marks = add(d.marks); }) } });
   } else {
     closeViewer();
     if (kind === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(id) && !isNaN(parse(id))) { day = id; month = id.slice(0, 7); tab = 'cal'; }

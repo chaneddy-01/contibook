@@ -1,7 +1,7 @@
 // 인터넷이 끊겨도 앱이 열리게 화면 파일을 저장해 둔다. 악보와 콘티는 store.js가 따로 저장한다.
 // 같은 주소(github.io)를 쓰는 다른 앱의 저장분은 건드리지 않는다.
 const APP = 'conti-app';
-const SHELL = ['./', 'app.js', 'config.js', 'depts.js', 'image.js', 'dom.js', 'store.js', 'viewer.js', 'pdf.js', 'style.css', 'icon.png', 'app.webmanifest',
+const SHELL = ['./', 'app.js', 'config.js', 'depts.js', 'image.js', 'dom.js', 'store.js', 'viewer.js', 'editor.js', 'marks.js', 'pdf.js', 'style.css', 'icon.png', 'app.webmanifest',
   'vendor/supabase.js', 'vendor/pdf.js', 'vendor/pdf.worker.js', 'vendor/pdf-data.json'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
