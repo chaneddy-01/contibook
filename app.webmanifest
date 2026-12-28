@@ -1,1 +1,1 @@
-{"name":"콘티북","short_name":"콘티북","start_url":"./","display":"standalone","background_color":"#ffffff","theme_color":"#7d1538","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
+{"name":"콘티북","short_name":"콘티북","start_url":"./","display":"standalone","background_color":"#ffffff","theme_color":"#7d1538","icons":[{"src":"icon.png?v=2","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
