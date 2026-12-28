@@ -30,7 +30,8 @@ const CLEAN = {
     if (!ID.test(d.file) || !Number.isInteger(d.pages) || d.pages < 1 || d.pages > 2000) throw new HttpError(400, '악보 파일 정보가 잘못됐어요.');
     const title = text(d.title, 200).trim();
     if (!title) throw new HttpError(400, '제목이 필요해요.');
-    return { title, key: text(d.key, 12), artist: text(d.artist, 100), file: d.file, pages: d.pages, created: Number(d.created) || Date.now() };
+    return { title, key: text(d.key, 12), artist: text(d.artist, 100), file: d.file, pages: d.pages,
+      mood: ['up', 'calm'].includes(d.mood) ? d.mood : '', fixed: Number(d.fixed) || 0, created: Number(d.created) || Date.now() };
   },
   sets(d) {
     if (!realDate(d.date)) throw new HttpError(400, '날짜가 잘못됐어요.');
@@ -125,7 +126,8 @@ export function createApp({ dataDir, teamCode, maxFileMB = 50 }) {
   }
 
   function ics(req) {
-    const songs = new Map(list('songs').map(s => [s.id, s]));
+    const all = list('songs'), songs = new Map(all.map(s => [s.id, s]));
+    const fixed = all.filter(s => s.fixed).sort((a, b) => a.fixed - b.fixed);
     const esc = s => s.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
     const fold = line => { // 한 줄은 75바이트까지
       let out = '', n = 0;
@@ -139,7 +141,9 @@ export function createApp({ dataDir, teamCode, maxFileMB = 50 }) {
     const day = (s, add = 0) => new Date(Date.parse(s) + add * DAY * 1000).toISOString().slice(0, 10).replaceAll('-', '');
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//contibook//KO', 'X-WR-CALNAME:콘티북', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H'];
     for (const s of list('sets')) {
-      const names = s.items.map((i, n) => { const g = songs.get(i.song); return g && `${n + 1}. ${g.title}${i.key || g.key ? ` (${i.key || g.key})` : ''}`; }).filter(Boolean);
+      // 고정곡은 언제나 맨 뒤 (app.js의 playlist와 같은 규칙)
+      const order = [...s.items.filter(i => !songs.get(i.song)?.fixed), ...fixed.map(g => ({ song: g.id, key: s.items.find(i => i.song === g.id)?.key }))];
+      const names = order.map((i, n) => { const g = songs.get(i.song); return g && `${n + 1}. ${g.title}${i.key || g.key ? ` (${i.key || g.key})` : ''}`; }).filter(Boolean);
       const link = `${origin(req)}/#view-${s.id}`;
       lines.push('BEGIN:VEVENT', `UID:${s.id}@contibook`, `DTSTAMP:${new Date(s.created).toISOString().replace(/[-:]|\.\d+/g, '')}`, `SEQUENCE:${s.v}`,
         `DTSTART;VALUE=DATE:${day(s.date)}`, `DTEND;VALUE=DATE:${day(s.date, 1)}`, `SUMMARY:${esc(s.title)}`,

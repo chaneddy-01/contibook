@@ -12,9 +12,16 @@ const norm = s => (s || '').normalize('NFC').toLowerCase().replace(/\s+/g, '');
 const by = f => (a, b) => f(a).localeCompare(f(b), 'ko', { numeric: true });
 
 let store, data = { songs: [], sets: [], live: false };
-let tab = 'cal', day = ymd(new Date()), month = day.slice(0, 7), editing = null, find = '', jobs = [], startAt = 0, dragging = false, pressing = false, waiting = false;
+let tab = 'cal', day = ymd(new Date()), month = day.slice(0, 7), editing = null, find = '', mood = '', jobs = [], startAt = 0, dragging = false, pressing = false, waiting = false;
 
 const songOf = id => data.songs.find(s => s.id === id);
+const MOODS = { up: '신남', calm: '조용' };
+const about = s => [s.fixed && '고정곡', MOODS[s.mood], s.artist].filter(Boolean).join(' · ');
+// 콘티에서 실제로 볼 순서: 직접 담은 곡 다음에 고정곡이 항상 맨 뒤로 온다.
+// 고정곡은 콘티에 저장하지 않고 볼 때 붙이므로, 고정을 켜고 끄면 모든 콘티에 바로 반영된다.
+const isFixed = i => !!songOf(i.song)?.fixed;
+const fixedSongs = () => data.songs.filter(s => s.fixed).sort((a, b) => a.fixed - b.fixed);
+const playlist = set => [...set.items.filter(i => !isFixed(i)), ...fixedSongs().map(s => ({ id: s.id, song: s.id, key: set.items.find(i => i.song === s.id)?.key || '', fixed: true }))];
 const setsOn = d => data.sets.filter(s => s.date === d).sort((a, b) => a.created - b.created);
 
 let toastTimer;
@@ -73,14 +80,16 @@ function calendar() {
 }
 
 function setCard(set) {
-  const edit = editing === set.id, list = h('ol');
+  const edit = editing === set.id, list = h('ol'), items = playlist(set), own = items.filter(i => !i.fixed).length;
   const change = fn => run(() => store.change('sets', set.id, fn));
   const shift = (id, to) => change(d => {
+    d.items = [...d.items.filter(i => !isFixed(i)), ...d.items.filter(isFixed)];
     const from = d.items.findIndex(i => i.id === id);
     if (from >= 0) d.items.splice(Math.max(0, to), 0, d.items.splice(from, 1)[0]);
   });
-  set.items.forEach((it, n) => {
+  items.forEach((it, n) => {
     const song = songOf(it.song), name = song?.title || '지워진 악보', key = it.key || song?.key;
+    if (edit && it.fixed) return list.append(h('li', { class: 'row' }, h('span', { class: 'ic' }), h('span', { class: 't' }, name), h('span', { class: 'dim' }, '고정곡 · 항상 맨 뒤')));
     list.append(edit
       ? h('li', { class: 'row', 'data-id': it.id },
         h('button', { class: 'ic grip', 'aria-label': `${name} 끌어서 옮기기`, onpointerdown: e => drag(e, list, shift) }, '≡'),
@@ -88,20 +97,21 @@ function setCard(set) {
         h('input', { class: 'k', id: 'key-' + it.id, 'aria-label': `${name} 키`, placeholder: song?.key || '키', maxlength: '12', value: it.key || '',
           onchange: e => { const v = e.target.value.trim(); change(d => { const x = d.items.find(i => i.id === it.id); if (x) x.key = v; }); } }),
         h('button', { class: 'ic', 'aria-label': `${name} 위로`, disabled: n === 0, onclick: () => shift(it.id, n - 1) }, '▲'),
-        h('button', { class: 'ic', 'aria-label': `${name} 아래로`, disabled: n === set.items.length - 1, onclick: () => shift(it.id, n + 1) }, '▼'),
+        h('button', { class: 'ic', 'aria-label': `${name} 아래로`, disabled: n === own - 1, onclick: () => shift(it.id, n + 1) }, '▼'),
         h('button', { class: 'ic', 'aria-label': `${name} 빼기`, onclick: () => change(d => { d.items = d.items.filter(i => i.id !== it.id); }) }, '✕'))
       : h('li', { class: 'row' }, h('button', { class: 'go', onclick: () => play(set.id, n) },
-        h('span', { class: 'n' }, n + 1), h('span', { class: 't' }, h('b', {}, name), song?.artist && h('span', { class: 'dim' }, song.artist)), key && h('span', { class: 'key' }, key))));
+        h('span', { class: 'n' }, n + 1), h('span', { class: 't' }, h('b', {}, name), song && about(song) && h('span', { class: 'dim' }, about(song))), key && h('span', { class: 'key' }, key))));
   });
   return h('article', { class: 'set' },
     h('div', { class: 'head' }, h('h3', {}, set.title),
       edit && h('button', { class: 'plain', onclick: () => setForm(set) }, '제목·날짜'),
       store.canWrite && h('button', { class: 'plain', onclick() { editing = edit ? null : set.id; render(); } }, edit ? '완료' : '편집')),
     set.note && h('p', { class: 'note' }, set.note),
-    set.items.length ? list : h('p', { class: 'dim' }, '곡을 골라 순서대로 담아 보세요.'),
+    items.length > 0 && list,
+    !own && h('p', { class: 'dim' }, '곡을 골라 순서대로 담아 보세요.'),
     h('div', { class: 'foot' },
-      set.items.length > 0 && !edit && h('button', { class: 'main', onclick: () => play(set.id, 0) }, '순서대로 악보 보기'),
-      store.canWrite && (edit || !set.items.length) && h('button', { class: 'main', onclick: () => picker(set) }, '곡 고르기')));
+      items.length > 0 && !edit && h('button', { class: 'main', onclick: () => play(set.id, 0) }, '순서대로 악보 보기'),
+      store.canWrite && (edit || !own) && h('button', { class: 'main', onclick: () => picker(set) }, '곡 고르기')));
 }
 
 function drag(e, list, shift) {
@@ -112,7 +122,7 @@ function drag(e, list, shift) {
   row.classList.add('drag');
   const move = ev => {
     for (const other of list.children) {
-      if (other === row) continue;
+      if (other === row || !other.dataset.id) continue; // 고정곡 뒤로는 못 옮긴다
       const r = other.getBoundingClientRect(), after = row.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING;
       if (after ? ev.clientY > r.top + r.height / 2 : ev.clientY < r.top + r.height / 2) {
         after ? other.after(row) : other.before(row);
@@ -132,23 +142,29 @@ function drag(e, list, shift) {
   addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
 }
 
-const matches = q => data.songs.filter(s => norm(s.title + s.artist).includes(norm(q)) || norm(s.key) === norm(q)).sort(by(s => s.title));
+const matches = (q, m) => data.songs.filter(s => (!m || s.mood === m) && (norm(s.title + s.artist).includes(norm(q)) || norm(s.key) === norm(q))).sort(by(s => s.title));
+function moodBar(get, set) {
+  const bar = h('div', { class: 'moods', role: 'group', 'aria-label': '분위기로 고르기' }, [['', '전체'], ...Object.entries(MOODS)].map(([v, t]) =>
+    h('button', { type: 'button', 'data-mood': v, 'aria-pressed': String(get() === v), onclick() { set(v); for (const b of bar.children) b.setAttribute('aria-pressed', String(b.dataset.mood === v)); } }, t)));
+  return bar;
+}
 
 function library() {
   const list = h('ul');
   const fill = () => {
-    const found = matches(find);
+    const found = matches(find, mood);
     list.replaceChildren(...found.map(s => h('li', { class: 'row' },
       h('button', { class: 'go', onclick: () => { location.hash = 'song-' + s.id; } },
-        h('span', { class: 't' }, h('b', {}, s.title), h('span', { class: 'dim' }, [s.artist, `${s.pages}쪽`].filter(Boolean).join(' · '))), s.key && h('span', { class: 'key' }, s.key)),
+        h('span', { class: 't' }, h('b', {}, s.title), h('span', { class: 'dim' }, [about(s), `${s.pages}쪽`].filter(Boolean).join(' · '))), s.key && h('span', { class: 'key' }, s.key)),
       store.canWrite && h('button', { class: 'plain', 'aria-label': s.title + ' 고치기', onclick: () => songForm(s) }, '고치기'))));
     if (!found.length) list.append(h('li', { class: 'empty' }, data.songs.length ? '찾는 악보가 없어요.' : 'PDF 악보를 올리면 여기에 모여요. 여러 개를 한 번에 골라도 돼요.'));
   };
   fill();
   return h('div', { class: 'songs' },
-    h('div', { class: 'head' }, h('h2', {}, `악보 ${data.songs.length}곡`), store.canUpload && h('button', { id: 'upload', class: 'main', onclick: () => choose(upload) }, 'PDF 올리기')),
+    h('div', { class: 'head' }, h('h2', {}, `악보 ${data.songs.length}곡`), store.canUpload && h('button', { id: 'upload', class: 'main', onclick: () => choose(files => askSongs(files, upload)) }, 'PDF 올리기')),
     h('ul', { id: 'jobs' }, jobs.map(j => h('li', { class: j.bad ? 'bad' : '' }, `${j.name}: ${j.text}`))),
     data.songs.length > 0 && h('input', { id: 'find', type: 'search', placeholder: '제목, 아티스트, 키로 찾기', 'aria-label': '악보 찾기', value: find, oninput: e => { find = e.target.value; fill(); } }),
+    data.songs.length > 0 && moodBar(() => mood, v => { mood = v; fill(); }),
     list);
 }
 
@@ -171,6 +187,19 @@ function confirmBox(msg, action, fn) {
   show(h('h3', {}, msg), h('div', { class: 'acts', style: 'margin-top:18px' }, cancelBtn(), h('button', { class: 'main', async onclick(e) { e.target.disabled = true; await run(fn); dialog.close(); } }, action)));
 }
 
+const KEYS = ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const select = (label, name, value, options) => h('label', {}, label, h('select', { id: 'f-' + name, name }, options.map(([v, t]) => h('option', { value: v, selected: v === (value || '') }, t))));
+// 키, 분위기, 고정곡. 올릴 때와 고칠 때 같은 칸을 쓴다.
+function songFields(s, n = '') {
+  const keys = [...KEYS, ...KEYS.map(k => k + 'm')];
+  if (s.key && !keys.includes(s.key)) keys.unshift(s.key);
+  return [
+    h('div', { class: 'two-col' },
+      select('키', 'key' + n, s.key, [['', '선택 안 함'], ...keys.map(k => [k, k])]),
+      select('분위기', 'mood' + n, s.mood, [['', '선택 안 함'], ...Object.entries(MOODS)])),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'f-fixed' + n, name: 'fixed' + n, checked: !!s.fixed }), '고정곡 (모든 콘티 맨 뒤에 넣기)'),
+  ];
+}
 function setForm(set) {
   form(set ? '콘티 고치기' : '새 콘티', [
     field('제목', 'title', set?.title || (parse(day).getDay() === 0 ? '주일예배' : ''), { required: true, maxlength: '100', placeholder: '예: 주일예배, 수요예배' }),
@@ -193,7 +222,7 @@ function songForm(s) {
   const used = data.sets.filter(x => x.items.some(i => i.song === s.id));
   form('악보 고치기', [
     field('제목', 'title', s.title, { required: true, maxlength: '200' }),
-    field('키', 'key', s.key, { maxlength: '12', placeholder: '예: G' }),
+    ...songFields(s),
     field('아티스트', 'artist', s.artist, { maxlength: '100' }),
     store.canUpload && h('button', { type: 'button', onclick: () => choose(([f]) => run(async () => {
       toast('새 PDF를 올리는 중이에요.');
@@ -202,9 +231,9 @@ function songForm(s) {
       store.delFile(old).catch(() => {});
       toast('PDF를 바꿨어요.');
     }), false) }, 'PDF 바꾸기'),
-  ].filter(Boolean), f => store.change('songs', s.id, d => Object.assign(d, { title: f.title.trim() || d.title, key: f.key.trim(), artist: f.artist.trim() })),
+  ].filter(Boolean), f => store.change('songs', s.id, d => Object.assign(d, { title: f.title.trim() || d.title, key: f.key, mood: f.mood, fixed: f.fixed ? d.fixed || Date.now() : 0, artist: f.artist.trim() })),
   h('button', { type: 'button', class: 'plain left', onclick: () => confirmBox(
-    `'${s.title}' 악보를 지울까요?${used.length ? ` 콘티 ${used.length}개에서도 빠져요.` : ''} 되돌릴 수 없어요.`, '악보 지우기', async () => {
+    `'${s.title}' 악보를 지울까요?${s.fixed ? ' 모든 콘티에서 빠져요.' : used.length ? ` 콘티 ${used.length}개에서도 빠져요.` : ''} 되돌릴 수 없어요.`, '악보 지우기', async () => {
       for (const x of used) await store.change('sets', x.id, d => { d.items = d.items.filter(i => i.song !== s.id); });
       await store.remove('songs', s.id);
       store.delFile(s.file).catch(() => {});
@@ -212,7 +241,7 @@ function songForm(s) {
 }
 
 function picker(set) { // 누른 순서대로 콘티 뒤에 붙는다
-  let chosen = [];
+  let chosen = [], feel = '';
   const list = h('ul', { class: 'pick' }), add = h('button', { class: 'main', async onclick() {
     add.disabled = true;
     const ids = chosen;
@@ -221,10 +250,10 @@ function picker(set) { // 누른 순서대로 콘티 뒤에 붙는다
   const q = h('input', { id: 'pick-find', type: 'search', placeholder: '제목, 아티스트, 키로 찾기', 'aria-label': '곡 찾기', oninput: () => fill() });
   function fill() {
     const top = list.scrollTop;
-    list.replaceChildren(...matches(q.value).map(s => {
+    list.replaceChildren(...matches(q.value, feel).filter(s => !s.fixed).map(s => {
       const n = chosen.indexOf(s.id);
       return h('li', { class: 'row' }, h('button', { class: 'go' + (n >= 0 ? ' on' : ''), 'aria-pressed': String(n >= 0), onclick() { chosen = n >= 0 ? chosen.filter(x => x !== s.id) : [...chosen, s.id]; fill(); } },
-        h('span', { class: 'n' }, n >= 0 ? n + 1 : ''), h('span', { class: 't' }, h('b', {}, s.title), s.artist && h('span', { class: 'dim' }, s.artist)), s.key && h('span', { class: 'key' }, s.key)));
+        h('span', { class: 'n' }, n >= 0 ? n + 1 : ''), h('span', { class: 't' }, h('b', {}, s.title), about(s) && h('span', { class: 'dim' }, about(s))), s.key && h('span', { class: 'key' }, s.key)));
     }));
     if (!list.children.length) list.append(h('li', { class: 'empty' }, data.songs.length ? '찾는 악보가 없어요.' : '아직 올린 악보가 없어요.'));
     list.scrollTop = top;
@@ -232,8 +261,8 @@ function picker(set) { // 누른 순서대로 콘티 뒤에 붙는다
     add.disabled = !chosen.length;
   }
   fill();
-  show(h('div', { style: 'display:grid;gap:12px' }, h('h3', {}, '부를 순서대로 눌러 주세요'), q, list,
-    h('div', { class: 'acts' }, store.canUpload && h('button', { class: 'left', onclick: () => choose(async files => { toast('PDF를 올리는 중이에요.'); chosen.push(...await upload(files)); fill(); }) }, 'PDF 올리기'), cancelBtn(), add)));
+  show(h('div', { style: 'display:grid;gap:12px' }, h('h3', {}, '부를 순서대로 눌러 주세요'), fixedSongs().length > 0 && h('p', { class: 'dim' }, `고정곡 ${fixedSongs().length}곡은 맨 뒤에 자동으로 들어가요.`), q, moodBar(() => feel, v => { feel = v; fill(); }), list,
+    h('div', { class: 'acts' }, store.canUpload && h('button', { class: 'left', onclick: () => choose(files => askSongs(files, async songs => { toast('PDF를 올리는 중이에요.'); chosen.push(...(await upload(songs)).filter(id => !songOf(id)?.fixed)); fill(); })) }, 'PDF 올리기'), cancelBtn(), add)));
 }
 
 /* ---------- 올리기 ---------- */
@@ -255,18 +284,31 @@ async function countPages(file) {
 export function readName(file) {
   const name = file.normalize('NFC').replace(/\.pdf$/i, '').replace(/_/g, ' ').trim();
   const m = /^(.*\S)(?:\s*[([]\s*|\s*-\s*|\s+)([A-G](?:#|b|♯|♭)?m?)\s*(?:key|키|코드)?\s*[)\]]?$/.exec(name);
-  return m ? { title: m[1].replace(/\s*-$/, ''), key: m[2] } : { title: name || '제목 없음', key: '' };
+  return m ? { title: m[1].replace(/\s*-$/, ''), key: m[2].replace('♯', '#').replace('♭', 'b') } : { title: name || '제목 없음', key: '' };
 }
-async function upload(files) {
-  const ids = [], mine = files.map(f => ({ name: f.name.normalize('NFC'), text: '기다리는 중' }));
+// 고른 파일마다 제목·키·분위기·고정곡을 정한 뒤 올린다. 콘티의 곡 고르기 창 위에도 뜨므로 창을 따로 쓴다.
+function askSongs(files, go) {
+  const box = $('upload-dialog');
+  box.replaceChildren(h('form', { onsubmit(e) {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    box.close();
+    go(files.map((file, n) => ({ file, title: f.get('title' + n).trim() || readName(file.name).title, key: f.get('key' + n), mood: f.get('mood' + n), fixed: f.has('fixed' + n) ? Date.now() + n : 0 })));
+  } }, h('h3', {}, `악보 ${files.length}곡 올리기`),
+  files.map((file, n) => { const s = readName(file.name); return h('fieldset', {}, field('제목', 'title' + n, s.title, { required: true, maxlength: '200' }), songFields(s, n)); }),
+  h('div', { class: 'acts' }, h('button', { type: 'button', onclick: () => box.close() }, '취소'), h('button', { class: 'main' }, '올리기'))));
+  box.showModal();
+}
+async function upload(songs) {
+  const ids = [], mine = songs.map(s => ({ name: s.title, text: '기다리는 중' }));
   jobs = [...jobs.filter(j => !j.bad), ...mine];
   render();
-  for (const [n, f] of files.entries()) {
+  for (const [n, { file: f, ...info }] of songs.entries()) {
     const j = mine[n];
     try {
       j.text = '올리는 중'; render();
       const pages = await countPages(f), file = await store.putFile(f), id = newId();
-      await store.create('songs', id, { ...readName(f.name), artist: '', file, pages, created: Date.now() });
+      await store.create('songs', id, { ...info, artist: '', file, pages, created: Date.now() });
       ids.push(id);
       jobs = jobs.filter(x => x !== j);
     } catch (e) {
@@ -275,7 +317,7 @@ async function upload(files) {
     }
     render();
   }
-  const bad = files.length - ids.length;
+  const bad = songs.length - ids.length;
   toast(bad ? `${ids.length}개를 올렸고 ${bad}개는 못 올렸어요. ${mine.find(j => j.bad).text}` : `악보 ${ids.length}개를 올렸어요.`);
   return ids;
 }
@@ -286,9 +328,10 @@ function route() {
   const [, kind, id] = /^#(view|song|day)-(.+)$/.exec(location.hash) || [];
   const set = kind === 'view' && data.sets.find(s => s.id === id), song = kind === 'song' && songOf(id);
   const exit = to => () => { closeViewer(); location.replace('#' + to); };
-  if (set?.items?.length) {
+  const items = set ? playlist(set) : [];
+  if (items.length) {
     day = set.date; month = day.slice(0, 7); tab = 'cal'; render();
-    openViewer({ fileUrl: store.fileUrl, start: startAt, onExit: exit('day-' + set.date), items: set.items.map(i => { const s = songOf(i.song); return { title: s?.title || '지워진 악보', key: i.key || s?.key, song: s }; }) });
+    openViewer({ fileUrl: store.fileUrl, start: startAt, onExit: exit('day-' + set.date), items: items.map(i => { const s = songOf(i.song); return { title: s?.title || '지워진 악보', key: i.key || s?.key, song: s }; }) });
   } else if (song) {
     tab = 'songs'; render();
     openViewer({ fileUrl: store.fileUrl, onExit: exit('songs'), items: [{ title: song.title, key: song.key, song }] });

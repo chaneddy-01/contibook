@@ -61,6 +61,16 @@ test('달력 주소는 비밀 주소로만 열리고 곡 순서를 담는다', a
   assert.ok(ics.split('\r\n').every(l => Buffer.byteLength(l) <= 75));
 });
 
+test('고정곡은 콘티에 담지 않아도 달력에서 맨 뒤에 온다', async () => {
+  const song = { title: '축복송', key: 'D', mood: 'calm', fixed: 5, file, pages: 1 };
+  const saved = await (await call('/api/docs/songs/' + id(7) + '?v=0', 'PUT', { ...song, mood: 'calm' })).json();
+  assert.deepEqual([saved.mood, saved.fixed], ['calm', 5]);
+  const odd = await (await call('/api/docs/songs/' + id(8) + '?v=0', 'PUT', { ...song, mood: 'x', fixed: 0 })).json();
+  assert.deepEqual([odd.mood, odd.fixed], ['', 0]);
+  const { calendar } = await (await call('/api/state')).json();
+  assert.match((await (await fetch(base + calendar)).text()).replaceAll('\r\n ', ''), /1\. 은혜 \(A\)\\n2\. 축복송 \(D\)/);
+});
+
 test('public 밖의 파일은 내주지 않는다', async () => {
   assert.equal((await fetch(base + '/..%2fserver.js')).status, 404);
   assert.equal((await fetch(base + '/%')).status, 400);
