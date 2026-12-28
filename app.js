@@ -416,11 +416,15 @@ function login() {
   closeViewer();
   if (dialog.open) dialog.close();
   document.querySelector('nav').hidden = $('more').hidden = true;
+  const enter = h('button', { class: 'main' }, '들어가기');
   view.replaceChildren(h('form', { class: 'login', async onsubmit(e) {
     e.preventDefault();
+    if (enter.disabled) return; // 두 번 눌러도 한 번만
+    enter.disabled = true;
     try { await store.login($('team-code').value); await begin(); } catch (err) { toast(err.message); }
+    enter.disabled = false;
   } }, h('h2', {}, '팀 코드로 들어가기'), h('p', { class: 'dim' }, '팀에서 받은 코드를 한 번만 입력하면 돼요.'),
-  h('input', { id: 'team-code', type: 'password', 'aria-label': '팀 코드', required: true, autocomplete: 'current-password' }), h('button', { class: 'main' }, '들어가기')));
+  h('input', { id: 'team-code', type: 'password', 'aria-label': '팀 코드', required: true, autocomplete: 'current-password' }), enter));
 }
 let ready = false;
 async function begin() {

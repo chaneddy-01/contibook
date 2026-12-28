@@ -85,7 +85,9 @@ async function cloudStore() {
         Object.assign(state, old, { live: false }); // 인터넷이 없으면 마지막으로 받은 내용을 보여 준다
         cb(state);
       }
-      channel = sb.channel('docs').on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, poke)
+      stop(); // 기다리는 사이 다른 start가 먼저 끝났을 수 있다
+      // 채널 이름을 매번 새로 짓는다. 같은 이름이면 아직 정리 중인 예전 채널을 돌려줘 오류가 난다.
+      channel = sb.channel('docs-' + newId()).on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, poke)
         .subscribe(s => { joined = s === 'SUBSCRIBED'; if (joined) poke(); });
       timer = setInterval(() => { if (!joined || !state.live) seen(); }, 30_000); // 실시간 연결이 막힌 곳에서는 30초마다 읽는다
       document.addEventListener('visibilitychange', seen);
