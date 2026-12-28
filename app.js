@@ -1,5 +1,6 @@
 import { h } from './dom.js';
 import { openStore, newId, NeedLogin } from './store.js';
+import { isImage, imagesToPdf } from './image.js';
 import { DEPTS } from './depts.js';
 import { openViewer, closeViewer } from './viewer.js';
 
@@ -178,11 +179,11 @@ function library() {
       h('button', { class: 'go', onclick: () => { location.hash = 'song-' + s.id; } },
         h('span', { class: 't' }, h('b', {}, s.title), h('span', { class: 'dim' }, [about(s), `${s.pages}쪽`].filter(Boolean).join(' · '))), s.key && h('span', { class: 'key' }, s.key)),
       store.canWrite && h('button', { class: 'plain', 'aria-label': s.title + ' 고치기', onclick: () => songForm(s) }, '고치기'))));
-    if (!found.length) list.append(h('li', { class: 'empty' }, data.songs.length ? '찾는 악보가 없어요.' : 'PDF 악보를 올리면 여기에 모여요. 여러 개를 한 번에 골라도 돼요.'));
+    if (!found.length) list.append(h('li', { class: 'empty' }, data.songs.length ? '찾는 악보가 없어요.' : 'PDF나 사진으로 된 악보를 올리면 여기에 모여요. 여러 개를 한 번에 골라도 돼요.'));
   };
   fill();
   return h('div', { class: 'songs' },
-    h('div', { class: 'head' }, h('h2', {}, `악보 ${data.songs.length}곡`), store.canUpload && h('button', { id: 'upload', class: 'main', onclick: () => choose(files => askSongs(files, upload)) }, 'PDF 올리기')),
+    h('div', { class: 'head' }, h('h2', {}, `악보 ${data.songs.length}곡`), store.canUpload && h('button', { id: 'upload', class: 'main', onclick: () => choose(files => askSongs(files, upload)) }, '악보 올리기')),
     h('ul', { id: 'jobs' }, jobs.map(j => h('li', { class: j.bad ? 'bad' : '' }, `${j.name}: ${j.text}`))),
     data.songs.length > 0 && h('input', { id: 'find', type: 'search', placeholder: '제목, 아티스트, 키로 찾기', 'aria-label': '악보 찾기', value: find, oninput: e => { find = e.target.value; fill(); } }),
     data.songs.length > 0 && moodBar(() => mood, v => { mood = v; fill(); }),
@@ -250,13 +251,13 @@ function songForm(s) {
     ...songFields(s),
     deptField(s),
     field('아티스트', 'artist', s.artist, { maxlength: '100' }),
-    store.canUpload && h('button', { type: 'button', onclick: () => choose(([f]) => run(async () => {
-      toast('새 PDF를 올리는 중이에요.');
-      const pages = await countPages(f), file = await store.putFile(f), old = s.file;
+    store.canUpload && h('button', { type: 'button', onclick: () => choose(files => run(async () => {
+      toast('새 악보를 올리는 중이에요.');
+      const f = await toPdf(files), pages = await countPages(f), file = await store.putFile(f), old = s.file;
       await store.change('songs', s.id, d => { d.file = file; d.pages = pages; });
       store.delFile(old).catch(() => {});
-      toast('PDF를 바꿨어요.');
-    }), false) }, 'PDF 바꾸기'),
+      toast('악보 파일을 바꿨어요.');
+    })) }, '악보 파일 바꾸기'),
   ].filter(Boolean), f => store.change('songs', s.id, d => {
     Object.assign(d, edited(s, { title: f.title.trim() || s.title, key: f.key, mood: f.mood, artist: f.artist.trim(), dept: f.dept }));
     if (!!f.fixed !== !!s.fixed) d.fixed = f.fixed ? Date.now() : 0;
@@ -291,14 +292,20 @@ function picker(set) { // 누른 순서대로 콘티 뒤에 붙는다
   }
   fill();
   show(h('div', { style: 'display:grid;gap:12px' }, h('h3', {}, '부를 순서대로 눌러 주세요'), fixedSongs().length > 0 && h('p', { class: 'dim' }, `고정곡 ${fixedSongs().length}곡은 맨 뒤에 자동으로 들어가요.`), q, moodBar(() => feel, v => { feel = v; fill(); }), list,
-    h('div', { class: 'acts' }, store.canUpload && h('button', { class: 'left', onclick: () => choose(files => askSongs(files, async songs => { toast('PDF를 올리는 중이에요.'); chosen.push(...(await upload(songs)).filter(id => !songOf(id)?.fixed)); fill(); })) }, 'PDF 올리기'), cancelBtn(), add)));
+    h('div', { class: 'acts' }, store.canUpload && h('button', { class: 'left', onclick: () => choose(files => askSongs(files, async songs => { toast('악보를 올리는 중이에요.'); chosen.push(...(await upload(songs)).filter(id => !songOf(id)?.fixed)); fill(); })) }, '악보 올리기'), cancelBtn(), add)));
 }
 
 /* ---------- 올리기 ---------- */
 let chosenFiles;
-function choose(fn, multiple = true) { chosenFiles = fn; $('file').multiple = multiple; $('file').value = ''; $('file').click(); }
+function choose(fn) { chosenFiles = fn; $('file').value = ''; $('file').click(); }
 $('file').addEventListener('change', e => { const f = [...e.target.files]; if (f.length) chosenFiles(f); });
 
+// 이미지는 여러 장을 PDF 하나로 묶고, PDF는 그대로 쓴다
+async function toPdf(files) {
+  if (files.every(isImage)) return imagesToPdf(files);
+  if (files.length > 1) throw new Error('PDF는 한 개만 골라 주세요. 사진은 여러 장을 골라도 돼요.');
+  return files[0];
+}
 async function countPages(file) {
   const { openPdf } = await import('./pdf.js');
   let doc;
@@ -311,32 +318,48 @@ async function countPages(file) {
 }
 // "주 은혜임을 (G).pdf", "은혜 - Bb.pdf"처럼 끝에 키가 있으면 따로 뗀다. 아이폰·맥은 한글을 풀어 쓴 이름을 주므로 NFC로 모은다.
 export function readName(file) {
-  const name = file.normalize('NFC').replace(/\.pdf$/i, '').replace(/_/g, ' ').trim();
+  const name = file.normalize('NFC').replace(/\.(pdf|jpe?g|png|webp|heic|heif|gif|bmp)$/i, '').replace(/_/g, ' ').trim();
   const m = /^(.*\S)(?:\s*[([]\s*|\s*-\s*|\s+)([A-G](?:#|b|♯|♭)?m?)\s*(?:key|키|코드)?\s*[)\]]?$/.exec(name);
   return m ? { title: m[1].replace(/\s*-$/, ''), key: m[2].replace('♯', '#').replace('♭', 'b') } : { title: name || '제목 없음', key: '' };
 }
 // 고른 파일마다 제목·키·분위기·고정곡을 정한 뒤 올린다. 콘티의 곡 고르기 창 위에도 뜨므로 창을 따로 쓴다.
+const CAMERA = /^(img|image|photo|dsc|pxl|kakaotalk( photo)?|screenshot|스크린샷|화면 캡처|사진)?[\s\d.,:()-]*(am|pm|오전|오후)?[\s\d.,:()-]*$/i; // 사진 앱이 붙인 이름은 제목으로 쓰지 않는다
 function askSongs(files, go) {
-  const box = $('upload-dialog');
+  files = [...files].sort((a, b) => isImage(a) && isImage(b) ? by(f => f.name.normalize('NFC'))(a, b) : 0);
+  const box = $('upload-dialog'), urls = [];
+  const part = (file, n) => {
+    const s = readName(file.name), pic = isImage(file), first = { ...s, title: pic && CAMERA.test(s.title) ? '' : s.title };
+    const info = h('div', { class: 'info' }, field('제목', 'title' + n, first.title, { required: true, maxlength: '200' }), songFields(first, n));
+    if (pic) urls.push(URL.createObjectURL(file));
+    return h('fieldset', {}, pic && h('img', { class: 'thumb', src: urls.at(-1), alt: file.name }),
+      pic && n > 0 && isImage(files[n - 1]) && h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'f-join' + n, name: 'join' + n, onchange(e) {
+        info.hidden = e.target.checked;
+        info.querySelector('input').disabled = e.target.checked;
+      } }), '바로 앞 사진과 같은 곡이에요 (다음 쪽)'), info);
+  };
   box.replaceChildren(h('form', { onsubmit(e) {
     e.preventDefault();
-    const f = new FormData(e.target);
+    const f = new FormData(e.target), songs = [];
+    files.forEach((file, n) => {
+      if (f.has('join' + n)) return songs.at(-1).files.push(file);
+      songs.push({ files: [file], title: f.get('title' + n).trim() || '제목 없음', key: f.get('key' + n), mood: f.get('mood' + n), fixed: f.has('fixed' + n) ? Date.now() + n : 0 });
+    });
     box.close();
-    go(files.map((file, n) => ({ file, title: f.get('title' + n).trim() || readName(file.name).title, key: f.get('key' + n), mood: f.get('mood' + n), fixed: f.has('fixed' + n) ? Date.now() + n : 0 })));
-  } }, h('h3', {}, `악보 ${files.length}곡 올리기`),
-  files.map((file, n) => { const s = readName(file.name); return h('fieldset', {}, field('제목', 'title' + n, s.title, { required: true, maxlength: '200' }), songFields(s, n)); }),
+    go(songs);
+  } }, h('h3', {}, files.length > 1 ? `악보 파일 ${files.length}개 올리기` : '악보 올리기'), files.map(part),
   h('div', { class: 'acts' }, h('button', { type: 'button', onclick: () => box.close() }, '취소'), h('button', { class: 'main' }, '올리기'))));
+  box.onclose = () => { urls.forEach(u => URL.revokeObjectURL(u)); box.replaceChildren(); };
   box.showModal();
 }
 async function upload(songs) {
   const ids = [], mine = songs.map(s => ({ name: s.title, text: '기다리는 중' }));
   jobs = [...jobs.filter(j => !j.bad), ...mine];
   render();
-  for (const [n, { file: f, ...info }] of songs.entries()) {
+  for (const [n, { files, ...info }] of songs.entries()) {
     const j = mine[n];
     try {
       j.text = '올리는 중'; render();
-      const pages = await countPages(f), file = await store.putFile(f), id = newId();
+      const f = await toPdf(files), pages = await countPages(f), file = await store.putFile(f), id = newId();
       await store.create('songs', id, { ...info, dept, artist: '', file, pages, created: Date.now() });
       ids.push(id);
       jobs = jobs.filter(x => x !== j);
