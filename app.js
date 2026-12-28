@@ -1,5 +1,6 @@
 import { h } from './dom.js';
 import { openStore, newId, NeedLogin } from './store.js';
+import { DEPTS } from './depts.js';
 import { openViewer, closeViewer } from './viewer.js';
 
 const $ = id => document.getElementById(id);
@@ -11,15 +12,30 @@ const dayName = s => new Intl.DateTimeFormat('ko', { month: 'long', day: 'numeri
 const norm = s => (s || '').normalize('NFC').toLowerCase().replace(/\s+/g, '');
 const by = f => (a, b) => f(a).localeCompare(f(b), 'ko', { numeric: true });
 
-let store, data = { songs: [], sets: [], live: false };
+// all은 팀 전체, data는 지금 부서 것만. 부서가 생기기 전에 올린 것(dept 없음)은 정해 줄 때까지 모든 부서에 보인다.
+const NONE = { songs: [], sets: [], live: false };
+let store, all = NONE, data = NONE, dept = null;
+try { dept = localStorage['conti-dept'] || null; } catch { /* 저장 불가 */ }
+const deptName = id => DEPTS.find(d => d.id === id)?.name;
+if (!deptName(dept)) dept = null;
+function scope() {
+  const mine = x => !x.dept || x.dept === dept;
+  data = { songs: all.songs.filter(mine), sets: all.sets.filter(mine), live: all.live };
+}
+function setDept(id) {
+  dept = id;
+  try { if (id) localStorage['conti-dept'] = id; else localStorage.removeItem('conti-dept'); } catch { /* 저장 불가 */ }
+  editing = null; find = ''; mood = '';
+  scope();
+}
 let tab = 'cal', day = ymd(new Date()), month = day.slice(0, 7), editing = null, find = '', mood = '', jobs = [], startAt = 0, dragging = false, pressing = false, waiting = false;
 
-const songOf = id => data.songs.find(s => s.id === id);
+const songOf = id => all.songs.find(s => s.id === id);
 const MOODS = { up: '신남', calm: '조용' };
-const about = s => [s.fixed && '고정곡', MOODS[s.mood], s.artist].filter(Boolean).join(' · ');
+const about = s => [!s.dept && '부서 미정', s.fixed && '고정곡', MOODS[s.mood], s.artist].filter(Boolean).join(' · ');
 // 콘티에서 실제로 볼 순서: 직접 담은 곡 다음에 고정곡이 항상 맨 뒤로 온다.
 // 고정곡은 콘티에 저장하지 않고 볼 때 붙이므로, 고정을 켜고 끄면 모든 콘티에 바로 반영된다.
-const isFixed = i => !!songOf(i.song)?.fixed;
+const isFixed = i => data.songs.some(s => s.id === i.song && s.fixed); // 다른 부서의 고정곡은 보통 곡이다
 const fixedSongs = () => data.songs.filter(s => s.fixed).sort((a, b) => a.fixed - b.fixed);
 const playlist = set => [...set.items.filter(i => !isFixed(i)), ...fixedSongs().map(s => ({ id: s.id, song: s.id, key: set.items.find(i => i.song === s.id)?.key || '', fixed: true }))];
 const setsOn = d => data.sets.filter(s => s.date === d).sort((a, b) => a.created - b.created);
@@ -45,6 +61,9 @@ function render() {
   if (pressing || dragging || (view.contains(document.activeElement) && document.activeElement.matches('input'))) { waiting = true; return; }
   waiting = false;
   for (const b of document.querySelectorAll('nav button')) b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  document.querySelector('nav').hidden = $('more').hidden = !dept;
+  $('more').textContent = deptName(dept) || '';
+  if (!dept) return view.replaceChildren(h('div', { class: 'login' }, h('h2', {}, '부서를 골라 주세요'), h('p', { class: 'dim' }, '부서마다 달력과 악보가 따로 있어요. 나중에 위쪽 부서 이름을 눌러 바꿀 수 있어요.'), deptButtons()));
   const top = view.scrollTop;
   view.replaceChildren(tab === 'cal' ? calendar() : library());
   view.scrollTop = top;
@@ -52,6 +71,8 @@ function render() {
 view.addEventListener('pointerdown', () => { pressing = true; });
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => setTimeout(() => { pressing = false; if (waiting) render(); }, 40));
 view.addEventListener('focusout', () => setTimeout(() => { if (waiting) render(); }, 250));
+
+const deptButtons = () => DEPTS.map(d => h('button', { class: d.id === dept ? 'main' : '', 'aria-pressed': String(d.id === dept), 'data-dept': d.id, onclick() { dialog.close(); setDept(d.id); view.scrollTop = 0; render(); } }, d.name));
 
 function calendar() {
   const [y, m] = month.split('-').map(Number), first = new Date(y, m - 1, 1), today = ymd(new Date());
@@ -103,7 +124,7 @@ function setCard(set) {
         h('span', { class: 'n' }, n + 1), h('span', { class: 't' }, h('b', {}, name), song && about(song) && h('span', { class: 'dim' }, about(song))), key && h('span', { class: 'key' }, key))));
   });
   return h('article', { class: 'set' },
-    h('div', { class: 'head' }, h('h3', {}, set.title),
+    h('div', { class: 'head' }, h('h3', {}, set.title), !set.dept && h('span', { class: 'dim' }, '부서 미정'),
       edit && h('button', { class: 'plain', onclick: () => setForm(set) }, '제목·날짜'),
       store.canWrite && h('button', { class: 'plain', onclick() { editing = edit ? null : set.id; render(); } }, edit ? '완료' : '편집')),
     set.note && h('p', { class: 'note' }, set.note),
@@ -191,6 +212,7 @@ function confirmBox(msg, action, fn) {
 
 const KEYS = ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 const select = (label, name, value, options) => h('label', {}, label, h('select', { id: 'f-' + name, name }, options.map(([v, t]) => h('option', { value: v, selected: v === (value || '') }, t))));
+const deptField = x => select('부서', 'dept', x.dept, [...(x.dept ? [] : [['', '미정 (모든 부서에 보임)']]), ...DEPTS.map(d => [d.id, d.name])]);
 // 키, 분위기, 고정곡. 올릴 때와 고칠 때 같은 칸을 쓴다.
 function songFields(s, n = '') {
   const keys = [...KEYS, ...KEYS.map(k => k + 'm')];
@@ -199,7 +221,7 @@ function songFields(s, n = '') {
     h('div', { class: 'two-col' },
       select('키', 'key' + n, s.key, [['', '선택 안 함'], ...keys.map(k => [k, k])]),
       select('분위기', 'mood' + n, s.mood, [['', '선택 안 함'], ...Object.entries(MOODS)])),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'f-fixed' + n, name: 'fixed' + n, checked: !!s.fixed }), '고정곡 (모든 콘티 맨 뒤에 넣기)'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'f-fixed' + n, name: 'fixed' + n, checked: !!s.fixed }), '고정곡 (이 부서의 모든 콘티 맨 뒤에 넣기)'),
   ];
 }
 function setForm(set) {
@@ -207,8 +229,9 @@ function setForm(set) {
     field('제목', 'title', set?.title || (parse(day).getDay() === 0 ? '주일예배' : ''), { required: true, maxlength: '100', placeholder: '예: 주일예배, 수요예배' }),
     field('날짜', 'date', set?.date || day, { type: 'date', required: true }),
     field('메모', 'note', set?.note, { tag: 'textarea', rows: '3', maxlength: '2000' }),
+    deptField(set || { dept }),
   ], async f => {
-    const v = { title: f.title.trim() || '콘티', date: f.date, note: f.note.trim() };
+    const v = { title: f.title.trim() || '콘티', date: f.date, note: f.note.trim(), dept: f.dept };
     if (set) await store.change('sets', set.id, d => Object.assign(d, edited(set, v)));
     else {
       const id = newId();
@@ -221,10 +244,11 @@ function setForm(set) {
 }
 
 function songForm(s) {
-  const used = data.sets.filter(x => x.items.some(i => i.song === s.id));
+  const used = all.sets.filter(x => x.items.some(i => i.song === s.id));
   form('악보 고치기', [
     field('제목', 'title', s.title, { required: true, maxlength: '200' }),
     ...songFields(s),
+    deptField(s),
     field('아티스트', 'artist', s.artist, { maxlength: '100' }),
     store.canUpload && h('button', { type: 'button', onclick: () => choose(([f]) => run(async () => {
       toast('새 PDF를 올리는 중이에요.');
@@ -234,7 +258,7 @@ function songForm(s) {
       toast('PDF를 바꿨어요.');
     }), false) }, 'PDF 바꾸기'),
   ].filter(Boolean), f => store.change('songs', s.id, d => {
-    Object.assign(d, edited(s, { title: f.title.trim() || s.title, key: f.key, mood: f.mood, artist: f.artist.trim() }));
+    Object.assign(d, edited(s, { title: f.title.trim() || s.title, key: f.key, mood: f.mood, artist: f.artist.trim(), dept: f.dept }));
     if (!!f.fixed !== !!s.fixed) d.fixed = f.fixed ? Date.now() : 0;
   }),
   h('button', { type: 'button', class: 'plain left', onclick: () => confirmBox(
@@ -313,7 +337,7 @@ async function upload(songs) {
     try {
       j.text = '올리는 중'; render();
       const pages = await countPages(f), file = await store.putFile(f), id = newId();
-      await store.create('songs', id, { ...info, artist: '', file, pages, created: Date.now() });
+      await store.create('songs', id, { ...info, dept, artist: '', file, pages, created: Date.now() });
       ids.push(id);
       jobs = jobs.filter(x => x !== j);
     } catch (e) {
@@ -331,8 +355,10 @@ async function upload(songs) {
 function play(id, n) { startAt = n; location.hash = 'view-' + id; }
 function route() {
   const [, kind, id] = /^#(view|song|day)-(.+)$/.exec(location.hash) || [];
-  const set = kind === 'view' && data.sets.find(s => s.id === id), song = kind === 'song' && songOf(id);
+  const set = kind === 'view' && all.sets.find(s => s.id === id), song = kind === 'song' && songOf(id);
   const exit = to => () => { closeViewer(); location.replace('#' + to); };
+  const linked = (set || song)?.dept; // 다른 부서의 콘티 주소를 받았으면 그 부서로 옮겨 연다
+  if (linked && linked !== dept && deptName(linked)) setDept(linked);
   const items = set ? playlist(set) : [];
   if (items.length) {
     day = set.date; month = day.slice(0, 7); tab = 'cal'; render();
@@ -352,8 +378,14 @@ for (const b of document.querySelectorAll('nav button')) b.addEventListener('cli
 
 /* ---------- 시작 ---------- */
 $('more').addEventListener('click', () => {
-  show(h('h3', {}, '로그아웃할까요?'), h('p', { class: 'dim' }, '이 기기에 받아 둔 악보도 지워져요. 다시 들어오려면 팀 코드가 필요해요.'),
-    h('div', { class: 'acts', style: 'margin-top:18px' }, cancelBtn(), h('button', { class: 'main', onclick: async () => { if (await run(() => store.logout())) { data = { songs: [], sets: [], live: false }; login(); } } }, '로그아웃')));
+  show(h('div', { style: 'display:grid;gap:12px' }, h('h3', {}, '부서 바꾸기'), deptButtons(),
+    h('div', { class: 'acts' }, store.canLogout && h('button', { id: 'logout', class: 'plain left', onclick: askLogout }, '로그아웃'), cancelBtn('닫기'))));
+});
+const askLogout = () => confirmBox('로그아웃할까요? 이 기기에 받아 둔 악보도 지워지고, 다시 들어오려면 팀 코드가 필요해요.', '로그아웃', async () => {
+  await store.logout();
+  all = NONE;
+  setDept(null);
+  login();
 });
 
 function login() {
@@ -371,10 +403,11 @@ async function begin() {
   document.activeElement?.blur();
   ready = false;
   await store.start(d => {
-    data = d;
+    all = d;
+    scope();
     $('notice').hidden = d.live;
     $('notice').textContent = '연결이 끊겨 마지막으로 받은 내용을 보여 드려요.';
-    if (!ready) { ready = true; document.querySelector('nav').hidden = false; $('more').hidden = !store.canLogout; route(); } else render();
+    if (!ready) { ready = true; route(); } else render();
   });
 }
 addEventListener('hashchange', () => { if (ready) route(); });
